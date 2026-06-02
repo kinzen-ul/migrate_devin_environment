@@ -1,0 +1,4252 @@
+﻿"playbook_id","title","body","status","access_type","org_id","created_at","updated_at","created_by_user_id","created_by_user_name","updated_by_user_id","updated_by_user_name","macro"
+"playbook-df100658f2604d7db603c8d2192c0fdb","結合テスト仕様書の作成","Playbook: 結合テスト仕様書の作成
+
+## Overview
+
+対象APIの結合テスト仕様書（Markdown）を作成する。設計書から仕様を体系的に抽出し、テスト規約に準拠した仕様書を `tobe-docs/test-specs/` に配置してPRを作成する。
+
+## What's Needed From User
+
+- **対象機能**: 機能ID（例: FV5050）と機能名
+- **対象設計書のヒント**: asis-docs/ 内の詳細設計書ファイル名や帳票定義書ファイル名（例: `【詳細設計書】FV5050_...`、`【FIVE】03-02-0050_...`）
+- **結合テスト規約の場所**: handbook/ 配下または特定PRのブランチ（例: PR #85の `docs/integration-testing-guide` ブランチ）
+
+## Procedure
+
+1. **handbook/ 配下のドキュメントを順番に読む**
+   - `PROJECT_OVERVIEW.md` → `ARCHITECTURE_GUIDE.md` → `DEVELOPMENT_GUIDE.md` の順で読み、ビジネスルール・アーキテクチャ・技術規約を把握する
+
+2. **結合テスト規約を読む**
+   - handbook/ 配下の結合テスト規約（例: `DEVELOPMENT_GUIDE_INTEGRATION_TESTING.md`）を読む
+   - 規約がPRブランチにある場合は `git fetch origin <ブランチ名>` → `git show origin/<ブランチ名>:<ファイルパス>` で取得する
+   - 4セクション構成（テスト対象機能・エンドポイント・テストケース一覧・テストケース詳細）のテンプレート形式を正確に把握する
+   - テストケースID体系（`IT-<機能ID>-XXX`）、テストメソッド命名規則（`<メソッド>_<条件>_<期待結果>`）を把握する
+
+3. **asis-docs/ から対象機能の設計書を特定し全て読み込む**
+   - 以下の6カテゴリの設計書を特定して読み込む:
+     1. 対象機能の詳細設計書（`【詳細設計書】<機能ID>_...`）
+     2. 対象機能の帳票定義書（帳票出力がある場合）
+     3. 共通処理系: 共通チェック処理、オンライン共通処理
+     4. 定義系: メッセージ定義表、画面メッセージ定義表、定数定義表
+     5. データ系: エンティティ定義、エンティティ関連表(CRUD表)
+     6. 規約系: 帳票(Excel)設計規約（帳票出力がある場合）
+   - Excel/doc ファイルは `openpyxl`（xlsx）、`antiword`（doc）等で内容を抽出する
+   - 設計書内で他の設計書を参照している場合、その参照先も読み込む
+   - 読み込んだ設計書の一覧をユーザーにメッセージで報告する
+
+4. **設計書から「仕様チェックリスト」を作成し、ユーザーにメッセージで報告する**
+   - 詳細設計書の処理フロー（②-1, ②-2 等のステップ）を追い、各分岐ごとに以下の5カテゴリを抽出する:
+     - **A. エラーコード一覧**: 設計書に定義された全エラーコード・警告コード・情報コードを `| コード | 発生条件 | メッセージ |` の表形式で列挙
+     - **B. SQL条件一覧**: 設計書SQLの各条件行（WHERE句、HAVING句、CASE WHEN式）を**1行1項目**で個別に列挙する（`| 条件式 | 種別(WHERE/HAVING/CASE) | 対象テーブル | 設計書参照箇所 |` の表形式）。概要レベルでの集約は禁止し、SQL本文の条件行数とチェックリストの項目数が一致するようにすること
+     - **C. 計算式一覧**: 出力項目ごとの計算式を `| 出力項目 | 計算式 | 設計書参照箇所 |` の表形式で列挙
+     - **D. 閾値・定数一覧**: 定数定義表から使用されている閾値を `| 定数名 | 値 | 比較演算子 |` の表形式で列挙
+     - **E. マスタ参照一覧**: LEFT JOINで参照している全マスタテーブルを `| マスタ名 | 取得項目 | 不在時の挙動 |` の表形式で列挙
+   - このチェックリストはステップ5のテストケース作成とステップ7のカバレッジ照合で使用する
+
+5. **テストケースを観点ごとに段階的に作成する**
+   - 規約の8テスト観点に沿って、以下の順序で1観点ずつテストケースを作成する:
+     1. **正常系**: 主要パラメータの組み合わせによる正常動作（パラメータのバリエーションを網羅）
+     2. **異常系（業務エラー）**: チェックリストAの各エラーコードに1対1で対応するケースを作成
+     3. **異常系（バリデーション）**: 必須パラメータ未指定、不正値
+     4. **異常系（システムエラー）**: チェックリストEの各マスタ不在、テンプレート・ファイル不在等
+     5. **境界値**: チェックリストDの各閾値について、**N-1（閾値の直前値）、N（閾値ちょうど）、N+1（閾値の直後値）の3ケースを必ず作成**する（例: 閾値3000件なら2999件・3000件・3001件）
+     6. **存在チェック**: 出力対象0件、チェックリストEの全マスタについてLEFT JOIN→NULL出力のケース
+     7. **データ整合性**: チェックリストCの各計算式について、出力値を直接検証するケース（中間項目も個別に検証）
+     8. **レスポンス形式**: Content-Type、ファイル名形式、ファイル構造等
+   - 各観点のケース作成時にステップ4のチェックリストを参照し、対応する仕様項目を漏れなくカバーする
+
+6. **テスト仕様書をMarkdownファイルとして作成する**
+   - ファイルパス: `tobe-docs/test-specs/IT_<機能名>.md`
+   - 規約のテンプレート形式に厳密に従う（独自セクションの追加は最小限に留める）
+   - Section 1: テスト対象機能（機能ID/画面ID/機能名の表、機能概要、処理フロー概要、主要エンティティ）
+   - Section 2: エンドポイント（メソッド/パス/概要、リクエストパラメータ、レスポンス定義）
+   - Section 3: テストケース一覧（観点ごとにグルーピング、テストケースID/テストケース名/対応テストメソッド名の3列）
+   - Section 4: テストケース詳細（各ケースの定義表: ID/観点/名称/前提条件/入力データ/実行手順/期待結果/対応テストメソッド名）
+
+7. **セルフレビュー（カバレッジ照合）を実施する**
+   - ステップ4のチェックリストの各項目に対し、対応するテストケースIDを紐付けたカバレッジ対応表を作成する:
+     - `| チェックリスト項目 | カテゴリ | 対応テストケースID | 状態 |`
+   - 以下の基準で全項目を検証する:
+     - A. エラーコード一覧: 全コードに対応するテストケースがあるか
+     - B. SQL条件一覧: チェックリストの全条件行（WHERE/HAVING/CASE各行）に対応するケースがあるか
+     - C. 計算式一覧: 全項目に**直接的な**検証ケースがあるか（間接的カバーは不可、中間項目も個別検証）。**さらに、テストケースの期待結果に含まれる全ての計算式・フィールド値をチェックリストCの計算式と1対1で突合し、期待結果の計算式が設計書の定義と一致しているか検証する**
+     - D. 閾値一覧: 各閾値についてN-1/N/N+1の3ケースが揃っているか
+     - E. マスタ参照一覧: 全マスタの不在ケースがあるか
+   - 「対応テストケースIDなし」の項目があれば仕様書にテストケースを追加する
+   - 規約のテンプレート形式に準拠しているかも確認する（4セクション構成、テストケースID形式、メソッド命名規則）
+
+8. **ブランチ作成・コミット・PR作成**
+   - `docs/` プレフィックスのブランチを作成（例: `docs/<機能ID>-integration-test-spec`）
+   - コミットメッセージ: `docs : <機能名>結合テスト仕様書を作成`
+   - PRを作成し、変更概要を日本語で記載する
+
+## Specifications
+
+- テスト仕様書のファイル形式: Markdown
+- 配置先: `tobe-docs/test-specs/IT_<機能名>.md`
+- テストケースID形式: `IT-<機能ID>-XXX`（3桁連番）
+- テストメソッド命名: `<対象メソッド>_<条件>_<期待結果>`（PascalCase）
+- 規約の4セクション構成を厳守すること
+- 全てのエラーコード・計算式・SQL条件に対応するテストケースが存在すること
+- 成果物: テスト仕様書のMarkdownファイルを含むPR
+
+## Advice and Pointers
+
+- **最重要: ステップ4の仕様チェックリスト作成を省略しないこと**。過去の実績では、設計書を読んだ後すぐにテストケース生成に移ると、大量の情報から個別仕様が抜け落ちる。必ず中間成果物として仕様項目をリスト化してからテストケースを作成すること。
+- Excel/docファイルの読み取りには `pip install openpyxl` が必要。docファイルは `antiword` コマンドで抽出する。
+- 設計書のExcelは複数シートに情報が分散していることがある。全シートを確認すること。
+- テストケースは1観点ずつ段階的に作成する。全観点を一括で生成すると仕様の抜け漏れが発生しやすい。
+- 期待結果の記述は曖昧な表現（「可能性あり」等）を避け、条件が確定的に成立する場合は断定表記にすること。
+- LEFT JOINで参照するマスタが複数ある場合、代表1つだけでなく全マスタの不在ケースを作成すること。
+- 計算式の検証は、E-P/L等の最終値だけでなく、中間項目（L-Amount, S-Amount, L-Price, S-Price等）も個別に検証ケースを作ること。
+
+## Forbidden Actions
+
+- テスト仕様書の4セクション構成を変更してはならない
+- テスト規約のテンプレート形式を無視した独自形式で作成してはならない
+- ステップ4の仕様チェックリスト作成をスキップしてはならない
+- セルフレビュー（ステップ7）でカバレッジ照合をせずに形式チェックだけで完了としてはならない
+- develop / main に直接pushしてはならない
+","published","team","org-f0aabefe9bcb4ccb994e4469608a3921","2026-03-06T09:41:40.370223Z","2026-03-09T00:18:18.096633Z","","","","",""
+"playbook-9a302080c83040399a1c57b8b734ce98","FIVE画面実装プレイブック","## 手順
+
+1. `BSE2-E2-Devin/BSE1-E2-Devin-PoC` リポジトリをクローンまたは最新化し、**develop** ブランチにチェックアウトする
+2. `playbook/five-screen-implementation-playbook.md` を **全文読み込み**、記載された全Stepを順番に実行する
+3. Playbook内で参照されている `handbook/` 配下のドキュメントも、Playbookの指示するタイミングで読み込むこと
+4. Playbook内の規約記載と handbook の規約記載が矛盾する場合は、**handbookを正**とする
+
+※ handbook（技術規約・アーキテクチャ・ビジネスルール）の参照手順はPlaybook内のStepに含まれているため、Playbookの指示に従うこと。","published","team","org-f0aabefe9bcb4ccb994e4469608a3921","2026-02-19T10:22:09.604265Z","2026-04-10T07:38:50.096482Z","","","","",""
+"playbook-a0e6ec9b2f5640cca82856c334b84b27","FIVE PoC: API機能実装 Playbook","## 手順
+
+1. `BSE2-E2-Devin/BSE1-E2-Devin-PoC` リポジトリをクローンまたは最新化し、**develop** ブランチにチェックアウトする
+2. `playbook/five-api-implementation-playbook.md` を **全文読み込み**、記載された全Phaseを順番に実行する
+3. Playbook内で参照されている `handbook/` 配下のドキュメントも、Playbookの指示するタイミングで読み込むこと
+4. Playbook内の規約記載と handbook の規約記載が矛盾する場合は、**handbookを正**とする
+
+※ handbook（技術規約・アーキテクチャ・ビジネスルール）の参照手順はPlaybook内のPhaseに含まれているため、Playbookの指示に従うこと。","published","team","org-f0aabefe9bcb4ccb994e4469608a3921","2026-02-24T22:23:02.297715Z","2026-04-10T07:38:57.741164Z","","","","",""
+"playbook-adcc3596531548e1946969cd93de0da1","menu画面対応画面実装","playbook/five-screen-composition-playbook.mdを確認すること","published","team","org-f0aabefe9bcb4ccb994e4469608a3921","2026-03-25T04:58:58.148054Z","2026-03-25T04:58:58.148054Z","","","","","""!menu"""
+"playbook-41753afb59f740c7ae990af17113ace0","画面設計書準拠レビュー","# Playbook: 画面設計書準拠レビュー
+
+## Outcome
+対象PRのReact.js実装が、画面設計書（外部設計・詳細設計・共通仕様）およびコーディング規約に準拠しているかを検証し、適合/不適合を観点別に判定したレビュー結果を出力する。
+
+## Required from User
+- 対象PRのURL（例: `https://github.com/{org}/{repo}/pull/{number}`）
+
+---
+
+## Procedure
+
+### Phase 1: 対象の特定
+
+#### Step 1-1: PRの差分を確認する
+- PRのURLからリポジトリとPR番号を特定し、PRの差分（変更ファイル一覧・diff）を取得する
+- 変更されたファイルの一覧を整理し、以下を分類する:
+  - **ページコンポーネント**: `src/pages/` 配下のファイル
+  - **UIコンポーネント**: `src/components/` 配下のファイル
+  - **型定義**: `src/types/` 配下のファイル
+  - **定数・メッセージ**: `src/constants/` 配下のファイル
+  - **設定ファイル**: `tsconfig.json`, `vite.config.ts`, `package.json` 等
+  - **その他**: 上記に該当しないファイル
+
+#### Step 1-2: 実装対象の画面を特定する
+- PRのタイトル・説明文・変更ファイルの内容から、以下の情報を特定する:
+  - **画面グループ名**（例: `Contract Input (Futures)`, `Verify／Position Transmit`）
+  - **サブ画面名**（例: `Mode Select`, `Data`）
+  - **画面ID**（例: `FV10101`） — ソースコード内の画面タイトル文字列やコメントから読み取る
+
+#### Step 1-3: 設計書ファイルを特定する
+`old-docs/` ディレクトリ内のファイル一覧を取得し、Step 1-2で特定した画面グループ名に対応する設計書を以下の命名規則で探す:
+
+| 設計書種別 | 命名パターン | 例 |
+|---|---|---|
+| 外部設計書 | `old-docs/【FIVE】02-02-XXXX_{画面グループ名}.xlsx` | `【FIVE】02-02-1010_Contract Input (Futures).xlsx` |
+| 詳細設計書 | `old-docs/【詳細設計書】FVXXXX_{画面グループ名}.xlsx` | `【詳細設計書】FV1010_Contract Input (Futures).xlsx` |
+
+特定した外部設計書を開き、シート一覧を取得して、Step 1-2で特定したサブ画面名を含むシートを列挙する。
+（例: サブ画面名が `Mode Select` なら、`画面レイアウト＜Mode Select＞`, `画面デザイン＜Mode Select＞` 等）
+
+---
+
+### Phase 2: 設計書の読み取り
+
+以下のStep 2-1〜2-5を**全て完了してから** Phase 3のレビューに進むこと。
+Excelファイルは該当シートの内容を全行・全列読み取ること。
+
+#### Step 2-1: コーディング規約を読み取る
+
+以下3ファイルを読み取り、規約を把握する:
+
+| ファイル | 読み取る情報 |
+|---|---|
+| `handbook/PROJECT_OVERVIEW.md` | 業務ルール、プロジェクトスコープ、ユーザ種別、主要機能（Input/Output/Master）、業務フロー |
+| `handbook/ARCHITECTURE_GUIDE.md` | Clean Architecture層構成、Azure基盤構成、DDD設計パターン、レイヤー間の依存ルール |
+| `handbook/DEVELOPMENT_GUIDE.md` | Reactコーディング規約、テスト規約、セキュリティ規約、禁止事項 |
+
+特に以下のReact規約を把握する:
+- Function Component のみ（Class Component 禁止）
+- props は TypeScript で型定義必須
+- useState / useReducer を標準使用（Redux等の追加禁止）
+- useEffect の依存配列を正確に記述
+- 外部ライブラリの追加は禁止（プロジェクト既定のもののみ）
+- DOM の直接操作禁止
+- setState の連続呼び出し禁止
+- Magic Number 禁止（定数へ抽出）
+- dangerouslySetInnerHTML 禁止
+
+#### Step 2-2: 外部設計書を読み取る（画面単位）
+
+Step 1-3で特定した外部設計書ファイルから、対象サブ画面に関連するシートを読み取る:
+
+| シート名のパターン | 読み取る情報 |
+|---|---|
+| `機能説明` | 画面の概要、前提条件、機能一覧（新規/変更/削除/照会）、制限事項、補足事項 |
+| `画面遷移図` | 画面間の遷移関係（遷移元・遷移先・遷移条件） |
+| `画面レイアウト＜{サブ画面名}＞` | 画面ID、画面の視覚的レイアウト（コンポーネント配置） |
+| `画面デザイン＜{サブ画面名}＞` | フィールド配置、データフォーマット（YYYY/MM, ZZZ,ZZ9.9999 等） |
+| `画面項目説明＜{サブ画面名}＞` | 各項目の仕様: I/O区分、部品種類（テキスト/コンボ/ラベル/ボタン等）、データ型、桁数、必須/任意、処理説明 |
+| `項目チェック＜{サブ画面名}＞` | バリデーションルール: チェック対象項目、チェックタイミング、チェック内容、メッセージID |
+
+#### Step 2-3: 詳細設計書を読み取る（画面単位）
+
+Step 1-3で特定した詳細設計書ファイルから、対象サブ画面に関連するシートを読み取る:
+
+| シート名のパターン | 読み取る情報 |
+|---|---|
+| `ジョブ入出力一覧` | 使用するDBテーブル一覧（テーブル名・用途） |
+| `ジョブ機能一覧` | イベント処理一覧（初期表示、検索、行選択、コンボ連動、モード遷移等） |
+| `画面機能仕様（{サブ画面名})` または `画面機能仕様　（{サブ画面名})` | 各イベント処理の詳細ロジック（引数、処理手順、条件分岐、エラー処理） |
+| `画面動作編集仕様（{サブ画面名})` または `画面動作編集仕様　({サブ画面名})` | DBカラム→UI項目のマッピング、各項目の表示/動作仕様 |
+| `DB編集仕様（{サブ画面名}）`（存在する場合のみ） | DB登録・更新・削除のロジック |
+
+注意: シート名には全角スペースが含まれる場合があるため、完全一致ではなくサブ画面名を含むシートを探すこと。
+
+#### Step 2-4: 共通仕様書を読み取る
+
+以下の共通仕様書は画面に依存せず常に参照する:
+
+| ファイル | 参照シート | 読み取る情報 |
+|---|---|---|
+| `old-docs/(FIVE)画面メッセージ定義表.xlsx` | `ED27(ｴﾗｰ_業務)`, `ED27(ｴﾗｰ_共通)`, `ED27(警告)`, `ED27(情報)` | エラー/情報/警告メッセージのID・本文・表示方式 |
+| `old-docs/【FIVE】02-03-0010_メッセージ定義表.xlsx` | `オンライン` | 共通メッセージ定義（ID・本文） |
+| `old-docs/【FIVE】02-03-0020_共通コンボボックス.xlsm` | `共通コンボボックス`, `共通コンボボックス一覧` | 共通コンボボックスの仕様（種類・選択肢・動作） |
+| `old-docs/【FIVE】02-03-0030_マスタコンボボックス.xlsx` | `マスタコンボボックス`, `マスタコンボボックス一覧` | マスタ連動コンボボックス仕様（親→子の連動ルール） |
+| `old-docs/【FIVE】02-03-0040_共通チェック処理.xlsx` | `共通チェック処理` | 画面横断の共通バリデーションルール（必須チェック、日付範囲、検索件数上限等） |
+| `old-docs/【FIVE】02-03-0050_定数定義表.xlsm` | `定数定義一覧表` | 検索結果最大件数等のシステム定数 |
+| `old-docs/【FIVE】02-03-0060_固定値定義表.xlsm` | `固定値定義` | 固定値の定義 |
+
+#### Step 2-5: エンティティ定義を読み取る
+
+| ファイル | 参照シート | 読み取る情報 |
+|---|---|---|
+| `old-docs/【FIVE】05-02_エンティティ定義.xlsx` | `05-02-0010_エンティティ一覧表` | テーブル一覧 |
+| 同上 | `05-02-0020_エンティティ項目定義書` | Step 2-3「ジョブ入出力一覧」で特定したテーブルの、カラム名・データ型・PK・NULL制約 |
+
+---
+
+### Phase 3: レビュー実行
+
+Phase 2で読み取った設計書の内容と、PRの実装コードを以下の11観点で突合する。
+各観点について、全チェック項目を漏れなく確認すること。
+
+#### 観点1: 画面レイアウトの整合性
+突合元: 外部設計書「画面レイアウト＜{サブ画面名}＞」
+
+- [ ] 画面IDがソースコード上で正しく表示/定義されているか
+- [ ] コンポーネントの配置順序がレイアウト図と一致するか
+- [ ] 各エリアのグルーピング（検索条件エリア、結果一覧エリア、ボタンエリア等）がレイアウト図と一致するか
+- [ ] 画面タイトルの文言がレイアウト図と一致するか
+
+#### 観点2: 画面項目の整合性
+突合元: 外部設計書「画面項目説明＜{サブ画面名}＞」「画面デザイン＜{サブ画面名}＞」
+
+- [ ] 設計書に定義された全項目がUI上に存在するか（項目の過不足を列挙）
+- [ ] 各項目の部品種類（テキストボックス/コンボボックス/ラベル/ボタン/チェックボックス等）が設計書と一致するか
+- [ ] 各項目のI/O区分（Input/Output/Both）が正しいか（入力可能/読み取り専用の制御）
+- [ ] データフォーマット（YYYY/MM, ZZZ,ZZ9.9999 等）が設計書と一致するか
+- [ ] 桁数制限が設計書の指定通りか
+- [ ] 項目のラベル（表示名）が設計書と一致するか
+
+#### 観点3: バリデーションの整合性
+突合元: 外部設計書「項目チェック＜{サブ画面名}＞」、共通仕様書「共通チェック処理」
+
+- [ ] 設計書に定義された全チェックルールが実装されているか（未実装ルールを列挙）
+- [ ] 設計書に無いチェックが追加されていないか（過剰実装を列挙）
+- [ ] 各チェックの実行タイミング（ボタン押下時/フォーカスアウト時/値変更時等）が設計書通りか
+- [ ] 使用しているメッセージIDが設計書の指定と一致するか
+- [ ] 共通チェック処理（必須チェック、日付範囲チェック、検索件数上限チェック等）が正しく適用されているか
+- [ ] バリデーションエラー時の表示方式（メッセージボックス/画面内メッセージ/ステータスバー等）が設計書の指定と一致するか
+
+#### 観点4: メッセージの整合性
+突合元: 共通仕様書「画面メッセージ定義表」「メッセージ定義表」
+
+- [ ] 実装で使用している全メッセージIDがメッセージ定義表に存在するか
+- [ ] 各メッセージの本文（日本語テキスト）が定義表と完全一致するか
+- [ ] メッセージの区分（エラー/警告/情報）が定義表と一致するか
+- [ ] 設計書の「項目チェック」で指定されているが、実装に未定義のメッセージIDがないか
+
+#### 観点5: イベント処理の整合性
+突合元: 詳細設計書「ジョブ機能一覧」「画面機能仕様（{サブ画面名})」
+
+- [ ] 設計書に定義された全イベント（初期表示、ボタン押下、行選択、コンボ変更等）が実装されているか（未実装イベントを列挙）
+- [ ] 各イベント処理の詳細ロジックが設計書と一致するか（条件分岐・処理順序を含む）
+- [ ] コンボボックスの連動動作（親コンボ選択→子コンボの選択肢更新）が設計書通りか
+- [ ] 画面遷移時のパラメータ受け渡しが設計書通りか
+- [ ] 初期表示時の処理（コンボ初期化、デフォルト値設定等）が設計書通りか
+
+#### 観点6: コンボボックスの整合性
+突合元: 共通仕様書「共通コンボボックス」「マスタコンボボックス」
+
+- [ ] 使用している各コンボボックスが共通仕様/マスタ仕様に定義されたものか
+- [ ] コンボボックスの選択肢の取得元（マスタテーブル/固定値）が設計書通りか
+- [ ] マスタ連動コンボボックスの親子関係（例: Broker→A/C No.）が設計書通りか
+- [ ] コンボボックスの表示形式（コード+名称等）が設計書通りか
+
+#### 観点7: 検索結果・一覧テーブルの整合性
+突合元: 詳細設計書「画面動作編集仕様（{サブ画面名})」、外部設計書「画面デザイン＜{サブ画面名}＞」
+
+- [ ] テーブルの構成（テーブル数、各テーブルの用途）が設計書と一致するか
+- [ ] テーブルの列構成（列名・列順序）が設計書と一致するか
+- [ ] 各列のデータフォーマットが設計書通りか
+- [ ] DBカラムからUI項目へのマッピングが設計書と一致するか
+- [ ] 行選択時の動作（選択値の設定先等）が設計書通りか
+
+#### 観点8: 型定義・エンティティ整合性
+突合元: エンティティ定義、詳細設計書「ジョブ入出力一覧」「画面動作編集仕様」
+
+- [ ] TypeScript型定義（`src/types/` 配下）のフィールドがエンティティ定義のカラムと整合するか
+- [ ] 検索条件の型定義が画面項目説明の検索条件項目と整合するか
+- [ ] モックデータを使用している場合、その構造がDBテーブル構造と矛盾しないか
+- [ ] 未使用の型定義が存在しないか
+
+#### 観点9: 定数・固定値の整合性
+突合元: 共通仕様書「定数定義表」「固定値定義表」
+
+- [ ] 実装で使用している定数値が定数定義表の値と一致するか
+- [ ] 固定値が固定値定義表と一致するか
+- [ ] ソースコード内にMagic Number（定数化されていない数値・文字列リテラル）が存在しないか
+
+#### 観点10: コーディング規約の準拠
+突合元: `handbook/DEVELOPMENT_GUIDE.md`
+
+- [ ] 全コンポーネントがFunction Componentか（Class Component禁止）
+- [ ] 全propsにTypeScript型定義があるか
+- [ ] 状態管理がuseState/useReducerのみか（外部状態管理ライブラリ不使用）
+- [ ] useEffect/useMemo/useCallbackの依存配列が正確か
+- [ ] プロジェクト既定外の外部ライブラリが追加されていないか（devDependenciesのツールチェーンは許容か要判断）
+- [ ] DOM直接操作がないか
+- [ ] dangerouslySetInnerHTMLが使用されていないか
+- [ ] APIキー・機密値のハードコードがないか
+- [ ] setStateの連続呼び出しが不適切に行われていないか
+
+#### 観点11: 画面遷移の整合性
+突合元: 外部設計書「画面遷移図」、詳細設計書「画面機能仕様」
+
+- [ ] 設計書の画面遷移図に定義された全遷移パスが実装されているか
+- [ ] 各遷移の前提条件（選択必須、状態チェック等）が設計書通りか
+- [ ] 遷移不可条件（例: Transfer済データの編集不可）が設計書通りか
+- [ ] Close/戻るボタンの動作が設計書通りか
+
+---
+
+### Phase 4: 結果出力
+
+以下のフォーマットでレビュー結果を出力する。
+
+#### 4-1. レビュー対象サマリー
+
+```
+## レビュー対象
+- PR: {PR URL}
+- 画面グループ: {画面グループ名}
+- サブ画面: {サブ画面名}（画面ID: {画面ID}）
+- 外部設計書: {ファイル名}（参照シート: {シート名一覧}）
+- 詳細設計書: {ファイル名}（参照シート: {シート名一覧}）
+```
+
+#### 4-2. 観点別判定結果
+
+| 観点 | 判定 | 指摘件数 |
+|---|---|---|
+| 観点1: 画面レイアウト | OK / NG / 一部NG | N件 |
+| 観点2: 画面項目 | OK / NG / 一部NG | N件 |
+| 観点3: バリデーション | OK / NG / 一部NG | N件 |
+| 観点4: メッセージ | OK / NG / 一部NG | N件 |
+| 観点5: イベント処理 | OK / NG / 一部NG | N件 |
+| 観点6: コンボボックス | OK / NG / 一部NG | N件 |
+| 観点7: 検索結果・一覧テーブル | OK / NG / 一部NG | N件 |
+| 観点8: 型定義・エンティティ | OK / NG / 一部NG | N件 |
+| 観点9: 定数・固定値 | OK / NG / 一部NG | N件 |
+| 観点10: コーディング規約 | OK / NG / 一部NG | N件 |
+| 観点11: 画面遷移 | OK / NG / 一部NG | N件 |
+
+#### 4-3. 指摘事項一覧
+
+各指摘について以下を記載する:
+
+| # | 観点 | 重要度 | 対象ファイル:行番号 | 指摘内容 | 設計書の記載（シート名・セル位置） | 実装の状態 | 推奨対応 |
+|---|---|---|---|---|---|---|---|
+| 1 | 観点X | Critical/Major/Minor/Info | ファイルパス:行番号 | 具体的な指摘 | 設計書の該当記載 | 現在の実装状態 | 修正案 |
+
+**重要度の定義:**
+- **Critical**: 設計書の必須要件が未実装、またはロジックが設計書と矛盾
+- **Major**: 設計書の要件の一部が不足、またはフォーマット・仕様の不一致
+- **Minor**: 命名・コーディング規約の軽微な違反、改善推奨事項
+- **Info**: モックデータ前提で将来のAPI実装時に要対応の事項、設計書の曖昧さに起因する確認事項
+
+#### 4-4. 設計書に未記載だが検出された問題点
+
+設計書には記載がないが、実装上の問題点があれば追記する。
+（例: メモリリーク、パフォーマンス問題、アクセシビリティ、セキュリティ、UXの一貫性等）
+
+---
+
+## Specifications
+
+### レビュー品質の基準
+- 全11観点の全チェック項目を漏れなく確認すること
+- 指摘には必ず「設計書の該当箇所（シート名・セル位置）」と「実装の該当箇所（ファイル:行番号）」の両方を記載すること
+- 「設計書に書いてあるが実装されていない」と「実装されているが設計書に書いていない」の両方向を確認すること
+- モックデータ使用等、設計上意図的にスコープ外としている事項はInfo重要度として記載し、Criticalとしないこと
+
+### 設計書ファイルの探索ルール
+- 外部設計書のファイル名パターン: `old-docs/【FIVE】02-02-XXXX_{画面グループ名}.xlsx`
+- 詳細設計書のファイル名パターン: `old-docs/【詳細設計書】FVXXXX_{画面グループ名}.xlsx`
+- サブ画面名を含むシート名パターン:
+  - 外部設計書: `画面レイアウト＜{サブ画面名}＞`, `画面デザイン＜{サブ画面名}＞`, `画面項目説明＜{サブ画面名}＞`, `項目チェック＜{サブ画面名}＞`
+  - 詳細設計書: `画面機能仕様（{サブ画面名})` または `画面機能仕様　（{サブ画面名})`, `画面動作編集仕様（{サブ画面名})` または `画面動作編集仕様　({サブ画面名})`, `DB編集仕様（{サブ画面名}）`
+  - 注意: シート名には全角スペース・全角括弧が混在する場合があるため、サブ画面名をキーとした部分一致で探索すること
+- 共通仕様書・エンティティ定義は画面に依存しないため、常に同一ファイルを参照する
+
+---
+
+## Advice
+
+- Excelファイルの読み取り時、セル結合や非表示行/列がある場合があるため、データが欠落していないか注意すること
+- 設計書のシート名に全角スペースや全角括弧が含まれることがあり、完全一致検索では見つからない場合がある。サブ画面名のキーワードで部分一致検索すること
+- PRがUI実装のみ（モックデータ使用、API未連携）の場合、DB連携に関する指摘はInfo重要度とし、UI側で対応可能な指摘（レイアウト、バリデーション、メッセージ等）をCritical/Majorとして優先すること
+- 1つのPRに複数のサブ画面が含まれる場合は、サブ画面ごとにPhase 1-3を繰り返すこと
+
+---
+
+## Forbidden Actions
+
+- 設計書を読み取らずにレビューを開始すること（必ずPhase 2を完了してからPhase 3に進むこと）
+- 設計書に記載のない要件を独自に追加してCritical/Majorとして指摘すること（設計書外の問題はPhase 4-4に記載）
+- PRの実装を修正すること（本Playbookはレビューのみを目的とする）
+","published","team","org-f0aabefe9bcb4ccb994e4469608a3921","2026-02-19T10:40:28.552887Z","2026-02-19T10:41:02.989599Z","","","","",""
+"playbook-f686d1ce17274dbc838e5139ed9754e9","UT作成v2","## Overview
+
+このプレイブックは、エンタープライズ品質に耐える単体テストを安定的に生成するための標準手順を定義するものです。
+目的は「とりあえず動くテスト」ではなく、以下を満たすテストを生成することです。
+
+- 仕様ベースであること（実装依存でない）
+- リスク網羅型であること（単なる行カバレッジではない）
+- 将来の変更に強いこと
+- テスト自体が可読で保守可能であること
+- **テスト数が最適化されていること（過剰でも不足でもない）**
+
+この手順に従うことで、AIが生成するテストの品質ばらつきを抑え、再現性を高めます。
+
+### 理論的背景
+
+本プレイブックは以下の信頼できるソースに基づいて設計されています。
+
+- **t-wada（和田卓人）**: 自動テストの目的は「変化し続ける力を得るため」であり、コスト削減ではない。テストコードも負債であり、偽陽性（脆いテスト）と偽陰性（テスト不足）の両方を減らすことが重要。テストサイズ（Small/Medium/Large）で分類し、テストダブルの使いどころは「サイズを下げるため」に限定する。
+- **Kent Beck（Test Desiderata）**: テストは Behavioral（振る舞いに敏感）かつ Structure-insensitive（構造変更に鈍感）であるべき。12の特性にはトレードオフがあり、全てを満たす必要はない。
+- **Vladimir Khorikov（『単体テストの使い方/考え方』）**: テストの価値 = コードの複雑度 x ドメイン重要度。退行に対する保護とリファクタリングへの耐性の両立が重要。期待値はベタ書きにし、プロダクションコードと同じ計算式を使わない（自作自演の回避）。
+
+---
+
+## Procedure
+
+### 0. **Run Existing Tests First**（既存テストの実行確認）
+
+テストコードを書き始める前に、まず既存テストの状態を把握する。
+
+- 既存テストスイートを実行し、結果を記録する
+- 失敗しているテストがあれば、原因を分類する：
+  - インフラ問題（DB互換性、環境依存など）
+  - コード変更による失敗
+  - テストコード自体の不備
+- コメントアウトされたテストの数と内容を確認する
+- テストデータファイルの互換性を検証する（特にDB方言の違い）
+
+**目的**: 既存の技術的負債や環境制約を事前に把握し、新規テストで同じ罠にはまらないようにする。
+
+---
+
+### 1. **Understand the Responsibility**
+
+まずテスト対象コードの責務を明確にする。
+
+- クラス/関数の役割を1〜3文で要約する
+- 入力値の種類・制約を整理する
+- 出力の形式と意味を整理する
+- 副作用（ログ出力、DB更新、外部通信など）を列挙する
+
+**成果物**: テストファイル冒頭に「仕様サマリー」として記載する。
+
+---
+
+### 2. **Analyze Control Flow & Branches**
+
+ソースコードの制御フローを分析する。
+
+- 分岐（if / switch / 三項演算子 / `??` / `||`）を全て列挙する
+- 各分岐の条件と結果を表にまとめる
+- 例外スロー箇所とエラーコードを整理する
+- **分岐数をカウントする**（後述の Step 3.5 で使用）
+
+**成果物**: テスト設計マトリクスとして記載する。
+
+---
+
+### 3. **Analyze Risks**
+
+仕様・コードの両面からリスクを洗い出す。
+
+- 仕様上のリスク：境界値、null/undefined、型不一致、空文字
+- 実装上のリスク：例外の握りつぶし、非Errorスロー、環境変数フォールバック
+- 結合リスク：層間のデータ受け渡しミス、mock と実装の乖離
+
+---
+
+### 3.5. **Select Representative Values**（代表値選定 — 同値分割）
+
+Step 3 で洗い出したリスクパターンを**同値クラスに分類**し、各クラスから代表値を選定する。
+
+#### 手順
+
+1. 同一分岐に対する入力パターンを同値クラスにグルーピングする
+2. 各同値クラスから**代表値を1〜2件**選定する
+3. 以下の除外基準に該当するパターンを削除する
+
+#### 除外基準
+
+- **言語仕様のテスト**: `??`（nullish coalescing）、`trim()`、`Array.prototype.map` 等の標準動作は、テスト対象ではない。これらの動作が正しいことは言語ランタイムが保証する（※ 他の言語でも同等の標準ライブラリ・演算子に適用）
+- **型契約外の値**: `as unknown as` キャスト等、TypeScript の型システムを迂回しなければ渡せない値は、通常のテスト対象外とする。防御的テストとして残す場合は**1件に限定**する（※ 他の言語でも型システムの迂回が必要な値は同様に扱う）
+- **自明な等価パターン**: 同一の `if (!x)` 分岐に対して `''`、`null`、`'   '`（空白のみ）の全てをテストする必要はない。`''`（空文字）と `null` の2件で十分。`trim()` 後の空文字チェックを検証したい場合のみ `'   '` を追加する
+
+#### 判断基準
+
+各パターンについて以下を自問する：
+
+> 「他の代表値テストが全て通る状況で、このパターンだけが壊れる実装変更が現実的に存在するか？」
+
+→ **No** なら統合または削除する。
+
+#### 目安
+
+- **分岐あたりのテスト数**: 1〜2件（最大3件）
+- **テスト総数の目安**: 分岐数 x 1.5〜2.0
+- 例: 24分岐のAPIなら 36〜48件が目安
+- 複数モジュールに分割してテストする場合は、各モジュールの合算で評価する
+
+**根拠**: t-wada「テストコードも負債」、Khorikov「テスト数 ≠ テスト品質」、同値分割法（JSTQB / ISTQB標準テスト設計技法）
+
+---
+
+### 4. **Design Test Cases**
+
+Step 3.5 で選定した代表値をもとにテストケースを設計する。
+
+- カテゴリ別に `describe` ブロックを構成する：正常系 / 異常系 / 境界値 / 副作用 / 相互作用
+- 各テストに日本語のテスト名を付ける（`it('〜すること')` 形式）（※ テスト名の言語はチームの方針に合わせること）
+- 各テストに「検出したい不具合」コメントを複数行形式で付与する
+
+#### コメントの粒度
+
+```typescript
+/**
+ * 検出したい不具合: 空文字がバリデーションを通過 → Service層で不正なDB問い合わせ
+ */
+it('jobPKが空文字の場合に400とE001を返すこと', async () => {
+```
+
+※ 上記はプロジェクト固有の例。コメント形式（`/**\n * 検出したい不具合: ...\n */`）とテスト名形式（`it('〜すること')`）が重要であり、具体的な変数名やエラーコードはプロジェクトに合わせること。
+
+- テスト名が「テスト内容」と「期待する値」を表現する → コメントで重複させない
+- 「引数」はコードの Arrange セクションから読める → コメントで重複させない
+- コメントの付加価値は**「なぜこのテストが必要か」の1行要約**のみ
+
+---
+
+### 5. **Implement Tests (Behavior-based)**
+
+テストコードを実装する。以下の原則に従う。
+
+#### 振る舞いベースの原則
+
+- テストは**外部から観察可能な振る舞い**（入力 → 出力/例外/状態変化）を検証する
+- 実装の内部構造（private メソッド、内部変数、ログフォーマット）を検証しない
+- 期待値は**ベタ書き**にする（プロダクションコードと同じ計算式を使わない = 自作自演の回避）
+
+#### テストダブルの使い方
+
+t-wada の原則に従い、テストダブルは**テストサイズを Small に保つため**に使用する。
+
+- **Repository 層**: DB接続関数を mock する（Small サイズ維持のため）
+- **Service 層**: Repository を mock する（Small サイズ維持のため）
+- **Function 層**: Service を mock する（Function 層の責務＝HTTP処理のみを検証するため）
+- mock の使いすぎは脆いテスト（Fragile Test）の原因になる。「出力が正しければ入力も正しい」場合、引数検証（`toHaveBeenCalledWith`）は不要
+
+※ 層名はプロジェクトのアーキテクチャに合わせて読み替えること。原則は「各層の直接の依存先のみをテストダブルに置き換え、テストサイズを Small に保つ」こと。
+
+#### アサーションの書き方
+
+t-wada の「失敗時に助けになるアサーション」に従う：
+
+- `assertTrue(x === 40)` ではなく `expect(x).toBe(40)` を使う（失敗時に実際の値が表示される）
+- `toMatchObject` を使って必要なプロパティのみ検証する（偽陽性を減らす）
+- `toBeInstanceOf` と `toMatchObject` を**1つのテストに統合**する（同一シナリオの重複アサーション回避）
+- テストフレームワークが提供する非同期アサーション機能を活用する（手動の try-catch より優先）
+
+※ 上記は Jest/Vitest の例。他のフレームワークでは同等のアサーション機能に読み替えること。
+
+#### 相互作用テストの制限
+
+- 相互作用テスト（`toHaveBeenCalledWith`）は**全テストの10%以下**に抑える
+- 出力検証で代替できる場合は出力検証を優先する（古典派アプローチ）
+- 「呼ばれないこと」の検証（`not.toHaveBeenCalled`）はガード条件の検証として有用 — これは残す
+
+#### ログ検証の制限
+
+- ログは「観察可能な振る舞い」ではなく「実装詳細」である（Khorikov）
+- ログ検証は**呼出有無**（`toHaveBeenCalled()`）に留め、引数の完全一致検証は避ける
+- ログのフォーマットや引数順序のテストは脆いテスト（Fragile Test）の原因になる
+
+---
+
+### 6. **Self-Review**
+
+実装したテストを以下の観点でセルフレビューする。
+
+#### 既存チェックリスト
+
+- [ ] 全テストが独立して実行可能か（テスト間の依存がないか）
+- [ ] beforeEach で状態がリセットされているか
+- [ ] mock が適切にクリアされているか（`jest.clearAllMocks()`）（※ フレームワークに応じた方法で）
+- [ ] 非同期処理が正しく await されているか
+- [ ] テスト名が仕様を正確に表現しているか
+
+#### 構造的結合度チェック（追加）
+
+以下に該当するテストは、リファクタリング耐性が低い「脆いテスト」である可能性がある：
+
+- [ ] ログの引数順序・フォーマットに依存するアサーションがないか？
+  → `toHaveBeenCalledWith(exact, args, ...)` を `toHaveBeenCalled()` に簡素化する
+- [ ] mock の呼出回数・引数の完全一致検証が、出力検証で代替できないか？
+  → 出力が正しければ入力も正しい場合、引数検証は削除する
+- [ ] メソッドの抽出・インライン化・名前変更で壊れるテストがないか？
+  → 壊れる場合、そのテストは実装詳細に結合している
+
+**根拠**: t-wada「mockだらけのテスト、実装の中身をちょっと変えたらテストがバンバン失敗し始める」= 偽陽性の主要因
+
+#### テスト数の妥当性確認（追加）
+
+- [ ] 分岐あたりのテスト数が **2以下** か？（超える場合は Step 3.5 の同値分割で統合を検討）
+- [ ] テスト総数が **分岐数 x 2.0 以下** か？
+- [ ] 相互作用テスト（`toHaveBeenCalledWith`）の比率が **全体の10%以下** か？
+- [ ] 同一の `if` 分岐に対して3件以上のテストがある場合、同値クラスが異なることを説明できるか？
+
+---
+
+### 7. **Specification Summary**
+
+テストファイル冒頭に仕様サマリーを記載する。
+
+- 対象クラス/関数の責務
+- 入出力の型と制約
+- エラーコードとHTTPステータスの対応
+- テスト設計マトリクス（カテゴリ別のテストケース一覧）
+- 外部依存の一覧
+
+---
+
+### 8. **Forbidden Actions**
+
+以下の行為は禁止する。
+
+- `sleep` / `setTimeout` をテスト内で使う
+- 実DBや実HTTP通信を行う
+- ランダム値を固定せず使用する
+- 現在時刻を直接取得する
+- テスト内に条件分岐を書く
+- 実装詳細（内部変数）を検証する
+- 不完全なテストコードを出力する
+- 説明だけでテストコードを出力しない
+- コードを読んだだけで実際の挙動を確認せずにテストの期待値を決める
+- テスト用DBのSQL方言互換性を検証せずにテストデータを作成する
+- テストをコメントアウトして残す（不要なら削除、修正が必要なら修正する）
+- テストフレームワークのスライス制約を無視してフルコンテキスト前提のアサーションを書く
+- **言語仕様（`??`, `trim()`, `Array.prototype` 等）の動作をテストする**
+- **型契約外の値（`as unknown as` キャストが必要なもの）を複数パターンテストする（防御的テストは1件まで）**
+- **同一分岐に対して4件以上のテストを作成する（同値分割で統合すること）**
+- **ログの引数順序・フォーマットを完全一致で検証する（呼出有無の検証に留めること）**
+
+---
+
+## Advice
+
+### テスト数の目安
+
+| API複雑度 | 分岐数目安 | テスト数目安 | 例 |
+|-----------|-----------|-------------|-----|
+| 低（CRUD） | 8-12 | 12-20 | 単純なデータ取得API |
+| 中（ビジネスロジックあり） | 15-25 | 25-45 | 検証・変換・結合を含むAPI |
+| 高（複雑な状態遷移） | 30+ | 45-60 | 承認フロー、状態管理 |
+
+※ 「API」はテスト対象モジュールの単位として読み替え可。複数モジュールに分割してテストする場合は合算で評価する。
+
+### テストダブル使用の判断フロー
+
+```
+テスト対象の依存先は外部プロセス（DB/HTTP）か？
+  → Yes: テストダブルを使用（サイズを Small に保つ）
+  → No: 本物を使用（サイズが Small のままなら）
+```
+
+### AI保守を前提としたテスト設計
+
+- テスト名は日本語で、仕様を完全に表現する（AIが仕様を理解する入口）（※ チームの主要言語に合わせること）
+- 「検出したい不具合」コメントは**テストの存在理由**を説明する（AIがテストの価値を判断する材料）
+- `describe` の階層構造は仕様のカテゴリに対応させる（AIがテスト設計の意図を把握する構造）
+- テスト数は最小限に保つ（AIにとっても認知負荷が低くなり、変更時の修正箇所が減る）","published","team","org-f0aabefe9bcb4ccb994e4469608a3921","2026-03-03T08:45:43.326160Z","2026-03-03T08:45:43.326160Z","","","","","""!utv2"""
+"playbook-db128d3a3d884455a5f70ca232e3c3e8","エンティティ生成プレイブック","# エンティティ生成プレイブック
+
+## Overview
+
+エンティティ定義書（`asis-docs/【FIVE】05-02_エンティティ定義.xlsx`）に基づき、C#エンティティクラス・Enum・DbContext（Fluent API）・DDLスクリプトを生成するためのプレイブックである。
+
+**本プレイブックは「1セッション=1PR」の原則で設計されている。** 全テーブルを生成する場合は、プロジェクト/ドメイン別に3つのセッションを並列起動し、各セッションが1つのPRを作成する。これによりレビュー負荷の軽減とACU効率化を両立する。
+
+過去のセッションで発生した以下の問題を防止する設計となっている:
+- Excel読み取り時の項目漏れ・桁数誤読（セッション毎のパース揺らぎ）
+- エンティティ作成規約の未適用（`{ get; set; }` → `{ get; private set; }` 等）
+- コード定義項目のstring型実装（enum型であるべき）
+- PK構成の誤り、桁数不一致
+- Enumコード値の仕様書との不一致（コード定義表との突合せ漏れ）
+- DateTime型の `.HasColumnType(""datetime"")` 設定漏れ（EF Coreデフォルトdatetime2との不一致）
+- DDLスクリプトのコメント形式不統一
+- 1セッションで多数のPR順次作成によるACU浪費とレビュー負荷増大
+- PK項目のValueObject化漏れ（業務識別子をstring型のまま実装）
+- ValueObject実装パターンのPR間不一致（record vs sealed class）
+- DbContext設定のインライン記述（IEntityTypeConfiguration分離漏れ）
+- Create()ファクトリメソッド内のシステム管理項目設定がPR間で不統一
+- 並列セッション間でのValueObject化粒度・実装パターンの不整合
+- Enum HasConversionで `HasConversion<string>()` を使用し、DB格納値がコード定義表と不一致
+- ValueObject Create()内のMaxLengthバリデーション省略（`ThrowIfNullOrWhiteSpace` のみ等）
+- SharedKernel ValueObject.cs の Equals/GetHashCode 実装がセッション間で不統一（`Value.Equals()` vs `EqualityComparer<TValue>.Default`）
+
+## What's Needed From User
+
+- 生成対象のテーブル名リスト（未指定の場合は自動的に未生成テーブルを特定し、3セッション分割案を提示する）
+- 既存エンティティとの重複チェックが必要な場合はその旨を明示（指示がない場合は重複チェックを行わない）
+- Phase 0（Excel→テキスト抽出）が未実施の場合、抽出結果の確認・承認
+- セッション/PR分割の指定（未指定の場合はデフォルト3セッション構成: S1=master-api, S2=futures-api主要, S3=OpenPos系）
+
+## Procedure
+
+### Phase 0: 仕様テキストの準備と検証
+
+1. `tobe-docs/entity-spec/` ディレクトリに以下のファイルが既に存在するか確認する。存在する場合はPhase 0をスキップしてPhase 1に進む。
+   - `entity-item-definitions.md`（エンティティ項目定義）
+   - `code-definitions.md`（コード定義表）
+   - `numbering-rules.md`（採番ルール）
+
+2. 存在しない場合、`asis-docs/【FIVE】05-02_エンティティ定義.xlsx` から以下のシートを openpyxl で読み取る:
+   - **05-02-0010（エンティティ一覧表）**: テーブル一覧（分類・概要・AsIs名）
+   - **05-02-0020（エンティティ項目定義書）**: 全テーブル・全カラムを読み取り、テーブル単位でマークダウンテーブルに変換する。各カラムについて「論理名・物理名・DB型・桁数・PK・Not Null・デフォルト値・コード定義有無・採番ルール有無・備考」を記載する。
+   - **05-02-0030（コード定義表）**: H列に「項目削除」と記載された行は除外する。残りの項目について「コード区分・コード値・表示名称」を記載する。
+   - **05-02-0040（採番ルール）**: 採番対象テーブル・採番項目・採番形式を記載する。
+   - **新旧対応表(項目名)**: AsIs→ToBe項目名マッピングを記載する。
+
+3. 読み取り結果を `tobe-docs/entity-spec/` に出力する。
+
+4. 読み取り結果の検証を行う:
+   - テーブル数が **57** であることを確認する
+   - カラム総数が **1160** であることを確認する
+   - コード定義数が **90**（うちH列「項目削除」対象3件 → 有効 **87件**）であることを確認する
+   - 採番ルール数が **5** であることを確認する
+   - 新旧対応が **196件** であることを確認する
+   - 各テーブルのカラム数が期待値と一致するか検証する（下記テーブル参照）
+   - 既知の漏れやすい項目（PositionTransmitingFlag, PositionTransmitDateTime, PositionTransmitUser, FuturesOptionType, MarketCd等）が含まれているか確認する
+   - timestamp型カラム（RowVersion）を持つテーブルについて、抽出結果にRowVersionカラムが含まれているか確認する（過去にFUT_PRICE_LOG / OPT_PRICE_LOGでRowVersionの抽出漏れが発生した実績あり）
+
+5. 検証結果をユーザーにマークダウンテーブル形式で提示し、確認・承認を得る。承認を得るまでPhase 1には進まない。
+
+<details>
+<summary>テーブル別カラム数（検証用）</summary>
+
+| 分類 | テーブル名 | カラム数 |
+|---|---|---|
+| Master | BasicParm_Mas | 11 |
+| Master | TickerConversion_F | 8 |
+| Master | TickerConversion_O | 8 |
+| Master | SectionID_Mas | 11 |
+| Master | Commodity_Mas | 11 |
+| Master | CommodityGroup_Mas | 2 |
+| Master | Role_Mas | 8 |
+| Master | Permission_Mas | 9 |
+| Master | Function_Mas | 3 |
+| Master | Broker_Mas | 39 |
+| Master | AccountNo_Mas | 15 |
+| Master | Account_Group_Mas | 9 |
+| Master | Market_Mas | 52 |
+| Master | BrComm_Mas | 12 |
+| Master | O_Delivery_Mas | 9 |
+| Futures | Contract_F | 47 |
+| Futures | ContractLog_F | 43 |
+| Futures | TransferLog_HDR | 30 |
+| Futures | TransferLog_DTL | 18 |
+| Futures | ProfitLoss_F_HDR | 36 |
+| Futures | ProfitLoss_F_DTL | 34 |
+| Futures | Commission | 43 |
+| Futures | CurrentPrice_F | 22 |
+| Option | Contract_O | 36 |
+| Option | ContractLog_O | 30 |
+| Option | RightExercise_O | 22 |
+| Option | ProfitLoss_O_HDR | 38 |
+| Option | ProfitLoss_O_DTL | 27 |
+| Option | CurrentPrice_O | 24 |
+| System | NumRuleTable | 11 |
+| System | NumberingTable | 9 |
+| System | 各種ｺｰﾄﾞﾏｽﾀ_ｼｽﾃﾑ共通 | 19 |
+| System | 定数定義ﾏｽﾀ | 15 |
+| System | 固定値定義ﾏｽﾀ | 15 |
+| System | OnlineProcessControl_Mas | 8 |
+| System | PF_SYS_MENU_DEFINE | 7 |
+| System | PF_SYS_FORMS | 2 |
+| System | PF_SYS_CONTROL_DISPLAY_CONFIG | 5 |
+| System | PF_SYS_CONTROLS | 7 |
+| System | PF_SYS_IMPORTANT_NOTICE | 4 |
+| System | TEMP_USER_PERMISSION_MAS | 2 |
+| Work | FUT_PRICE_LOG | 12 |
+| Work | OPT_PRICE_LOG | 15 |
+| OpenPos-Futures | P_Contract_F | 39 |
+| OpenPos-Futures | P_ContractLog_F | 42 |
+| OpenPos-Futures | P_TransferLog_HDR | 22 |
+| OpenPos-Futures | P_TransferLog_DTL | 15 |
+| OpenPos-Futures | P_ProfitLoss_F_HDR | 28 |
+| OpenPos-Futures | P_ProfitLoss_F_DTL | 31 |
+| OpenPos-Futures | P_Commission | 40 |
+| OpenPos-Futures | P_CurrentPrice_F | 14 |
+| OpenPos-Option | P_Contract_O | 28 |
+| OpenPos-Option | P_ContractLog_O | 29 |
+| OpenPos-Option | P_RightExercise_O | 14 |
+| OpenPos-Option | P_ProfitLoss_O_HDR | 30 |
+| OpenPos-Option | P_ProfitLoss_O_DTL | 24 |
+| OpenPos-Option | P_CurrentPrice_O | 16 |
+
+</details>
+
+### Phase 1: ハンドブック読み込みと既存コード確認
+
+6. `handbook/` 配下の全ドキュメントを読み込む（サブディレクトリ含む）。読み込み後、ユーザーへの確認待ちは行わず、そのままPhase 2に進む。
+
+   理解すべき内容:
+   1. **プロジェクト概要**: FIVEシステムの目的・対象業務・スコープ
+   2. **アーキテクチャ構成**: レイヤー構成（Adapter / Application / Domain / Infrastructure）、Domain層の役割と制約
+   3. **技術規約**: C#コーディング規約・命名規約・Entity実装規約・Enum実装規約・EF Core実装規約
+   4. **エンティティ生成への適用方針**: 上記ルールを本タスクでどのように適用するか
+
+7. 既存エンティティのコードを確認する:
+   - `backend/futures-api/src/FuturesApi.Domain/Entities/` 配下の既存ファイルを読み取る
+   - `backend/futures-api/src/FuturesApi.Domain/Enums/` 配下の既存enum定義を確認する
+   - `backend/futures-api/src/FuturesApi.Domain/ValueObjects/` 配下の既存ValueObject定義を確認する
+   - `backend/futures-api/src/FuturesApi.Infrastructure/Persistence/Configurations/` 配下の既存Configuration定義を確認する
+   - `backend/futures-api/src/FuturesApi.Infrastructure/` 配下のDbContext・Fluent API設定を確認する
+   - `backend/SharedKernel/ValueObject.cs` の `ValueObject<TValue, TSelf>` 基底クラスを確認する
+   - 既存コードのパターン（namespace, using, コメント形式、ValueObject実装方式等）を把握し、新規生成時に踏襲する
+   - `backend/SharedKernel/ValueObject.cs` が存在しない場合は、以下のテンプレートを **そのままコピー** して作成する（実装を独自に変更しない）:
+     ```csharp
+     namespace SharedKernel;
+
+     public abstract class ValueObject<TValue, TSelf>
+         where TValue : notnull
+         where TSelf : ValueObject<TValue, TSelf>
+     {
+         public TValue Value { get; }
+
+         protected ValueObject(TValue value)
+         {
+             Value = value;
+         }
+
+         public override bool Equals(object? obj)
+         {
+             if (obj is null) return false;
+             if (ReferenceEquals(this, obj)) return true;
+             if (obj.GetType() != GetType()) return false;
+             return EqualityComparer<TValue>.Default.Equals(Value, ((ValueObject<TValue, TSelf>)obj).Value);
+         }
+
+         public override int GetHashCode()
+         {
+             return EqualityComparer<TValue>.Default.GetHashCode(Value);
+         }
+
+         public static bool operator ==(ValueObject<TValue, TSelf>? left, ValueObject<TValue, TSelf>? right)
+         {
+             if (left is null) return right is null;
+             return left.Equals(right);
+         }
+
+         public static bool operator !=(ValueObject<TValue, TSelf>? left, ValueObject<TValue, TSelf>? right)
+         {
+             return !(left == right);
+         }
+     }
+     ```
+   - SharedKernel ValueObject.cs が既に存在する場合は、上記テンプレートと差異がないか確認し、差異がある場合はテンプレートに合わせる
+
+### Phase 2: 生成前仕様確認
+
+8. コード生成に着手する **前に**、仕様テキスト（`tobe-docs/entity-spec/`）とhandbook・knowledgeの規約を突合せし、以下の確認表をテーブルごとに作成する。確認表に不整合がある場合はPhase 3に進まず、仕様テキストまたは理解を修正する。
+
+   **テーブル単位の仕様確認表:**
+
+   対象テーブルごとに以下の項目を確認し、マークダウン表として出力する:
+
+   | 確認項目 | 確認内容 |
+   |---|---|
+   | 項目数 | `entity-item-definitions.md` のカラム数がテーブル別カラム数（Phase 0検証値）と一致するか |
+   | データ型 | 各カラムのDB型→C#型マッピングが正しいか（nvarchar→string, nchar→string, int→int, numeric→decimal, bit→bool, datetime→DateTime, timestamp→byte[]） |
+   | 文字数制限 | nvarchar/ncharの桁数が仕様書と一致するか。numeric型の精度（precision, scale）が仕様書と一致するか |
+   | NotNull | 各カラムのNullable/Non-Nullable対応が仕様書と一致するか |
+   | PK / Default | PK構成（複合キーの項目と順序）が仕様書と一致するか。DEFAULT値の有無と値が仕様書と一致するか |
+   | コード定義表とEnumの一致 | コード定義表の該当項目ごとに、コード値・表示名を `code-definitions.md` と1件ずつ突合せし、生成するEnumの値・メンバー名と完全一致するか確認する |
+   | handbook準拠 | handbook配下の命名規約（PascalCase等）・コーディング規約・Entity実装規約・EF Core実装規約に準拠しているか |
+   | knowledge準拠 | エンティティ作成規約（SQLDB関連）の全13項目（namespace、コンストラクタ、アクセサ、初期値、ID命名、enum、XMLコメント、Create()、バリデーション、業務フロー制約、日時取得、DateTime型HasColumnType等）に準拠する設計になっているか |
+   | ValueObject化対象 | 各カラムを「ValueObject化判定フロー」（後述）に従って分類し、ValueObject化対象の業務識別子を特定しているか |
+
+   **Enum仕様確認表:**
+
+   生成対象のEnum定義ごとに、以下の表を作成し `code-definitions.md` の値と突合せる:
+
+   | Enum名 | コード値 | メンバー名 | 表示名称 | code-definitions.md一致 |
+   |---|---|---|---|---|
+   | {EnumName} | {code} | {MemberName} | {displayName} | OK / NG |
+
+### Phase 3: エンティティ生成
+
+9. リモートのdevelopブランチを取得し、作業ブランチを作成する。以下の手順に従う:
+   ```bash
+   git fetch origin develop
+   git checkout -b feature/entity-{テーブル名群の要約} origin/develop
+   ```
+   - **必ず `origin/develop` からブランチを作成すること**。ローカルのdevelopが古い場合に差分が混入するのを防ぐ。
+   - ブランチ作成後、`git log --oneline -3` でdevelopの最新コミットが含まれていることを確認する。
+
+10. 生成対象テーブルの確定を行う:
+
+   **A. プロンプトでテーブルリストが指定されている場合:**
+   - 指定されたテーブルのみを対象とする
+   - 同じテーブルが他セッションと重複しないよう、プロンプトのテーブルリストに厳密に従う
+
+   **B. プロンプトでテーブルリストが指定されていない場合（全テーブル生成）:**
+   - developブランチの `Domain/Entities/` 配下を確認し、既に生成済みのエンティティを特定する
+   - 全57テーブルから生成済みを除外し、未生成テーブルリストを作成する
+   - 下記「並列セッション構成」に従い、3セッションへの分割案を作成する（S1: Master+System, S2: Futures+Option+Work, S3: OpenPos系）
+   - 以下の形式でユーザーに分割案を提示し、承認を得てから生成に進む:
+     ```
+     【セッション分割案】
+     全対象: {n}テーブル（全57テーブル - 生成済み{m}テーブル）
+
+     S1 (master-api): {table1}, {table2}, ... ({x}テーブル)
+     S2 (futures-api): {table1}, {table2}, ... ({y}テーブル)
+     S3 (futures-api/OpenPos): {table1}, {table2}, ... ({z}テーブル)
+
+     合計: {x+y+z}テーブル
+     この分割で進めてよろしいですか？
+     ```
+   - ユーザーの承認後、本セッションの担当分のみを生成する
+
+   **既存エンティティとの重複チェック**: ユーザーのプロンプトで重複チェックが指示された場合のみ、develop上の `Domain/Entities/` に既に存在するエンティティを確認し、生成対象から除外する。プロンプトで指示がない場合は重複チェックを行わない
+
+11. 対象テーブルごとに以下のファイルを生成する:
+
+   **生成対象（スコープ: SQLDB関連のみ）:**
+
+   | 作成対象 | 配置先 | 説明 |
+   |---|---|---|
+   | エンティティクラス | `Domain/Entities/` | 新規テーブル分（既存テーブルは除外） |
+   | ValueObject | `Domain/ValueObjects/` | 業務識別子の値オブジェクト（SharedKernel基底クラス使用） |
+   | Enum定義 | `Domain/Enums/` | コード定義表に基づくenum + 拡張メソッド |
+   | Configuration | `Infrastructure/Persistence/Configurations/` | テーブル単位の `IEntityTypeConfiguration<T>` クラス |
+   | DbContext | `Infrastructure/Persistence/` | DbSet定義と `ApplyConfigurationsFromAssembly()` 呼び出し |
+   | DDLスクリプト | `db-scripts/` | CREATE TABLE文（エンティティ定義書準拠） |
+
+   **作成しないもの**: Repository Interface / Repository実装 / UseCase / Controller / DTO / テスト
+
+   **プロジェクト配置:**
+
+   | 分類 | 配置先プロジェクト | namespace |
+   |---|---|---|
+   | Futures / OpenPos-Futures / Work | `backend/futures-api/src/FuturesApi.Domain` | `FuturesApi.Domain.Entities` |
+   | Option / OpenPos-Option | `backend/futures-api/src/FuturesApi.Domain` | `FuturesApi.Domain.Entities` |
+   | Master / System | `backend/master-api/src/MasterApi.Domain`（存在しない場合は新規作成） | `MasterApi.Domain.Entities` |
+
+   ※ `MasterApi.Domain` プロジェクト（.csproj）が存在しない場合は新規作成すること。
+   ※ `MasterApi.Infrastructure` プロジェクトも DbContext 配置のために新規作成すること。
+   ※ **slnファイルは変更しない**こと。新規プロジェクトのsln登録は別タスクで対応する。
+
+   **エンティティクラス（Domain/Entities/{Entity}.cs）の生成規約:**
+
+   **handbook/ 配下の規約** に厳密に従うこと。Entity実装規約（クラス構造・プロパティ初期値・ファクトリメソッド・バリデーション・XMLコメント等）、Enum実装規約（ToCode/FromCode拡張メソッド等）、EF Core実装規約（Configurationクラスパターン・Enumカラムマッピング等）はhandbook内に定義されている。
+
+   **以下はhandbook規約への追加ルール（本プレイブック固有）:**
+   - ValueObject型の初期値: Not Null ValueObject型 → `= null!;`（例: `public SectionId SectionId { get; private set; } = null!;`）、Nullable ValueObject型 → 初期値なし（例: `public TransferNo? TransferNo { get; private set; }`）
+   - Create()の引数でValueObject型はValueObject型で受け取る（例: `SectionId sectionId` ― stringではなく）
+   - Create()内のシステム管理項目は以下の通り設定する:
+     ```csharp
+     CreateUser = string.Empty,
+     CreateDateTime = DateTime.UtcNow,
+     LastUpdateUser = string.Empty,
+     LastUpdateDateTime = DateTime.UtcNow
+     ```
+   - Lots系数値バリデーション: SQLDB関連のスコープ外のため省略（Domain層の業務ロジック実装フェーズで追加）
+
+   **ValueObject化判定フロー:**
+
+   各カラムを以下の4カテゴリで分類し、カテゴリ1の項目のみValueObject化する:
+
+   | カテゴリ | 分類 | 判定基準 | 実装方針 | 具体例 |
+   |---|---|---|---|---|
+   | 1. 業務識別子 | PKや外部参照に使われるコード・番号 | PK項目、または複数テーブルで共通利用される識別子 | `sealed class : ValueObject<TValue, TSelf>` | MarketCd, CommodityCd, SectionId, DelMonth, TransferNo, SystemNo 等 |
+   | 2. コード定義項目 | `code-definitions.md` に定義がある固定コード値 | コード定義表に該当エントリがある | `enum` + `ToCode()`/`FromCode()` | LongShortType, TradeType, CommType 等 |
+   | 3. 日付文字列 | YYYYMMDD形式の日付で識別子として使わない | DB型がnvarcharで日付値を格納、PKでない | `string` のまま | ContractDate, TradeDate, DeliveryDate 等 |
+   | 4. システム管理項目 | bit/datetime/timestamp/SubNo/Flag/User系 | 業務識別に使われないシステム制御用項目 | プリミティブ型のまま | CreateDateTime, DeleteFlag, RowVersion 等 |
+
+   **優先ルール**: 日付文字列（カテゴリ3）であってもPK構成に含まれる場合はカテゴリ1（業務識別子）が優先され、ValueObject化する。例: DelMonthがPKの一部ならValueObject化、ContractDateがPKでなければstringのまま。
+
+   **重要**: 同一の業務識別子（例: MarketCd）が複数テーブルで使用される場合、ValueObjectクラスは1つだけ定義し、全テーブルで共有する。並列セッションで同一VOを重複定義しないよう、事前にValueObject一覧を確定すること。
+
+   **ValueObject生成規約（Domain/ValueObjects/{ValueObjectName}.cs）:**
+
+   SharedKernelの `ValueObject<TValue, TSelf>` 基底クラスを継承した `sealed class` で実装する。`record` は使用しない。
+
+   ```csharp
+   namespace {ProjectName}.Domain.ValueObjects;
+
+   using SharedKernel;
+
+   /// <summary>
+   /// {日本語説明}。DB型: {DB型}({桁数})。
+   /// </summary>
+   public sealed class {Name} : ValueObject<string, {Name}>
+   {
+       private const int MaxLength = {桁数};
+
+       private {Name}(string value) : base(value) { }
+
+       public static {Name} Create(string value)
+       {
+           if (string.IsNullOrWhiteSpace(value))
+               throw new ArgumentException(""{Name} は必須です。"", nameof(value));
+           if (value.Length > MaxLength)
+               throw new ArgumentException($""{Name} は {MaxLength} 文字以内で指定してください。"", nameof(value));
+           return new {Name}(value);
+       }
+   }
+   ```
+
+   - namespace: `{プロジェクト名}.Domain.ValueObjects`
+   - privateコンストラクタ + `public static Create()` ファクトリメソッド
+   - **MaxLengthバリデーションは必須**: `private const int MaxLength = {桁数};` を定義し、Create()内で `value.Length > MaxLength` チェックを必ず実装する。`ArgumentException.ThrowIfNullOrWhiteSpace()` のみでMaxLengthチェックを省略してはならない
+   - MaxLength定数のアクセス修飾子は **`private const`** で統一する（`public const` は不可）
+   - XMLドキュメントコメントを記載（日本語説明・DB型情報）
+
+   **Enum定義（Domain/Enums/{EnumName}.cs）の生成規約:**
+   - コード定義表に該当する項目のみenum化する
+   - 各enumに `ToCode()` / `FromCode()` 拡張メソッドを同ファイル内に実装する
+   - 対象候補: LongShortType, TradeType, CommType, OtherTradeType, TransferContractType 等
+
+   **Configurationクラス（Infrastructure/Persistence/Configurations/{Entity}Configuration.cs）:**
+
+   DbContextのOnModelCreating内にインラインで記述せず、テーブル単位で `IEntityTypeConfiguration<T>` クラスに分離する。
+
+   ```csharp
+   namespace {ProjectName}.Infrastructure.Persistence.Configurations;
+
+   using {ProjectName}.Domain.Entities;
+   using {ProjectName}.Domain.Enums;
+   using {ProjectName}.Domain.ValueObjects;
+   using Microsoft.EntityFrameworkCore;
+   using Microsoft.EntityFrameworkCore.Metadata.Builders;
+
+   public class {Entity}Configuration : IEntityTypeConfiguration<{Entity}>
+   {
+       public void Configure(EntityTypeBuilder<{Entity}> builder)
+       {
+           builder.ToTable(""{DBテーブル名}"");
+           builder.HasKey(e => e.{PKプロパティ});
+           // ... プロパティ設定
+       }
+   }
+   ```
+
+   DbContext側は `OnModelCreating` で `modelBuilder.ApplyConfigurationsFromAssembly(typeof({DbContext}).Assembly);` を呼び出すだけとする。
+
+   Configurationクラス内の設定規約（handbookのEF Core実装規約に加え、以下を必ず適用する）:
+   - `HasColumnName()`: DB列名にアンダースコアを含む場合（例: `TotalLotsL` → `HasColumnName(""TotalLots_L"")`）や日本語DB列名の場合（例: `ConstantName` → `HasColumnName(""定数名"")`）は必ず設定する
+   - **全ての DateTime/DateTime? プロパティに `.HasColumnType(""datetime"")` を明示的に指定する**。EF Coreのデフォルトは `datetime2` にマッピングされるが、DDL仕様では `DATETIME` 型のため、この設定が漏れるとDB型不一致エラーが発生する。Not Null の場合は `.HasColumnType(""datetime"").IsRequired()`、Nullable の場合は `.HasColumnType(""datetime"")` のみ設定する
+   - **全ての** enum型プロパティに対して、`ToCode()`/`FromCode()` を使った明示的な `HasConversion` を設定する。`HasConversion<string>()` は使用禁止（Enum名がそのままDB格納されてしまい、コード定義表のコード値と不一致になるため）:
+     ```csharp
+     // Not Null Enum
+     builder.Property(e => e.LongShortType)
+         .HasConversion(
+             v => v.ToCode(),
+             v => LongShortTypeExtensions.FromCode(v))
+         .HasColumnType(""nchar(1)"")
+         .IsRequired();
+     // Nullable Enum
+     builder.Property(e => e.OtherTradeType)
+         .HasConversion(
+             v => v != null ? v.Value.ToCode() : null,
+             v => v != null ? OtherTradeTypeExtensions.FromCode(v) : null)
+         .HasColumnType(""nchar(1)"");
+     ```
+   - **全ての** ValueObject型プロパティに対して `HasConversion` を設定する:
+     ```csharp
+     // Not Null ValueObject
+     builder.Property(e => e.SectionId)
+         .HasColumnName(""SectionID"")
+         .HasMaxLength(2)
+         .HasConversion(v => v.Value, v => SectionId.Create(v));
+     // Nullable ValueObject
+     builder.Property(e => e.TransferNo)
+         .HasColumnName(""TransferNo"")
+         .HasMaxLength(10)
+         .HasConversion(
+             v => v != null ? v.Value : null,
+             v => v != null ? TransferNo.Create(v) : null);
+     ```
+   - ValueObject型プロパティにHasConversionだけでなく、HasMaxLength/IsFixedLength/HasColumnNameもstringプロパティと同様に設定すること
+   - HasConversion漏れ（enum・ValueObjectとも）はDB型不一致エラーの原因となるため、生成後に全対象プロパティのHasConversion設定を必ず確認すること
+
+   **DDLスクリプト（db-scripts/create_{table_name}.sql）:**
+   - CREATE TABLE文をエンティティ項目定義に厳密に従って生成する
+   - PRIMARY KEY制約を定義する
+   - DEFAULT値が定義されている場合はDEFAULT制約を追加する
+   - 型はDB型列の値をそのまま使用する（勝手に変換しない）
+   - **コメント形式は `-- テーブル名 (列数)` とする**（例: `-- Contract_F (47列)`）。日本語テーブル名は含めない
+
+### Phase 4: 自己検証チェックリスト
+
+12. 生成した全ファイルについて以下のチェックリストを実行する。1項目でも不合格の場合はPhase 3に戻って修正する:
+
+    **項目網羅性チェック:**
+    - [ ] 各エンティティのプロパティ数が仕様書のカラム数と完全一致するか
+    - [ ] 仕様書に存在する全カラムがプロパティとして定義されているか（1つでも漏れがないか）
+
+    **型・桁数チェック:**
+    - [ ] 各プロパティのC#型がDB型と正しく対応しているか（nvarchar→string, nchar→string, int→int, numeric→decimal, bit→bool, datetime→DateTime, timestamp→byte[]）
+    - [ ] 文字列プロパティの桁数（MaxLength）が仕様書の桁数と一致するか
+    - [ ] numeric型の精度（precision, scale）が仕様書と一致するか
+
+    **PK・制約チェック:**
+    - [ ] PK構成（複合キーの項目と順序）が仕様書と完全一致するか
+    - [ ] Not Null制約が仕様書と一致するか（Nullable/Non-Nullableの対応）
+    - [ ] DEFAULT値が仕様書と一致するか
+
+    **Enumコード値チェック:**
+    - [ ] 各Enumのコード値・メンバー名・表示名が `code-definitions.md` の該当項目と完全一致するか（Phase 2のEnum仕様確認表と1件ずつ突合せ）
+    - [ ] コード定義表に存在するコード値が漏れなくEnumメンバーに定義されているか
+    - [ ] コード定義表に存在しないコード値がEnumに含まれていないか
+
+    **規約準拠チェック:**
+    - [ ] 全プロパティが `{ get; private set; }` であるか（`{ get; set; }` は不可）
+    - [ ] Not Null stringの初期値が `= string.Empty;` であるか（`= default!;` は不可）
+    - [ ] byte[]（RowVersion）の初期値が `= null!;` であるか
+    - [ ] Not Null ValueObject型の初期値が `= null!;` であるか
+    - [ ] privateパラメータなしコンストラクタが存在するか
+    - [ ] Create()ファクトリメソッドが存在するか
+    - [ ] Create()内でシステム管理項目（CreateUser, CreateDateTime, LastUpdateUser, LastUpdateDateTime）が内部設定されているか
+    - [ ] コード定義項目がenum型で実装されているか（string型は不可）
+    - [ ] **全ての** enum型プロパティにConfigurationで `HasConversion(v => v.ToCode(), v => FromCode(v))` パターンのHasConversionが設定されているか（`HasConversion<string>()` は不可。Nullable enum含む）
+    - [ ] **全ての** DateTime/DateTime?プロパティにConfigurationで `.HasColumnType(""datetime"")` が設定されているか
+    - [ ] DB列名にアンダースコアを含むカラムにHasColumnNameが設定されているか（例: `TotalLots_L` → `HasColumnName(""TotalLots_L"")`）
+    - [ ] ID系プロパティ名が `〇〇Id`（PascalCase）であるか
+    - [ ] XMLドキュメントコメントに日本語説明・DB型・PK・Not Null・コード定義・採番ルールが記載されているか
+    - [ ] DDLスクリプトのコメントが `-- テーブル名 (列数)` 形式であるか（日本語テーブル名を含まない）
+
+    **ValueObject・Configurationチェック:**
+    - [ ] ValueObject化判定フローに基づき、カテゴリ1（業務識別子）の全項目がValueObject型で実装されているか
+    - [ ] ValueObjectが `sealed class : ValueObject<TValue, TSelf>` パターンで実装されているか（`record` は不可）
+    - [ ] ValueObjectのnamespaceが `{Project}.Domain.ValueObjects` であるか
+    - [ ] ValueObject Create()内に `private const int MaxLength` と `value.Length > MaxLength` チェックが実装されているか（省略不可）
+    - [ ] MaxLength定数のアクセス修飾子が `private const` であるか（`public const` は不可）
+    - [ ] **全ての** ValueObject型プロパティにConfigurationでHasConversionが設定されているか（Nullable ValueObject含む）
+    - [ ] ValueObject型プロパティにHasMaxLength/IsFixedLength/HasColumnNameがstringプロパティと同様に設定されているか
+    - [ ] 日付文字列がPK構成に含まれる場合、カテゴリ1優先でValueObject化されているか
+    - [ ] Configurationが `IEntityTypeConfiguration<T>` クラスとして分離されているか（DbContextのインライン記述は不可）
+    - [ ] DbContextのOnModelCreatingが `ApplyConfigurationsFromAssembly()` を使用しているか
+    - [ ] 同一のValueObjectが他セッションと重複定義されていないか
+
+    **業務ロジックチェック:**
+    - [ ] VerifyFlag / PositionTransmitFlag を持つエンティティに、業務フロー順序制約（Verify→TransmitPositionのガード）が実装されているか
+    - [ ] Create()ファクトリメソッドの引数にシステム管理項目（CreateDateTime, LastUpdateDateTime, RowVersion等）が含まれていないか
+    - [ ] Create()のValueObject型引数がstringではなくValueObject型で受け取っているか
+
+    **重複チェック:**
+    - [ ] 同じテーブルに対するエンティティクラスが重複生成されていないか
+    - [ ] 同じenumが重複定義されていないか
+    - [ ] 同じValueObjectが重複定義されていないか
+    - [ ] DbContextに同じDbSetが重複登録されていないか
+
+    **ビルドチェック:**
+    - [ ] `dotnet build` が0エラー・0警告で完了するか
+
+13. チェックリストの結果をマークダウンテーブルとして作成する（PR descriptionに記載するため）。
+
+### Phase 5: PR作成
+
+14. 変更をコミットし、リモートにプッシュする。コミットメッセージは以下の形式に従う:
+    ```
+    feat : {テーブル名群} エンティティの作成
+    詳細：エンティティ定義書に基づき{テーブル名群}のエンティティクラス・DDL・EF Core設定を生成。
+    ```
+
+15. PRを作成する。**ベースブランチは必ず `develop` とする**（`main` にしない）。PR作成前に以下を確認する:
+    ```bash
+    git fetch origin develop
+    git branch -r | grep origin/develop
+    ```
+    - `origin/develop` が存在することを確認してからPRを作成する。
+    - もし `develop` ブランチが見つからない場合は、**`main` にフォールバックせず**、ユーザーに報告して指示を仰ぐ。
+
+    PR descriptionには以下を **日本語で** 記載する:
+
+    **【目的】**
+    エンティティ定義書に基づく{テーブル名群}のエンティティ生成
+
+    **【変更概要】**
+    - 種別: API（Domain / Infrastructure）
+    - 主な変更ファイル・ディレクトリの一覧
+
+    **【デプロイ影響】**
+    Azure SQL Database（DDLスクリプトの適用が必要）
+
+    **【実行・確認】**
+    `dotnet build` でビルド成功を確認済み
+
+    **【セキュリティ】**
+    なし
+
+    **【補足】**
+    以下の3点を記載する:
+
+    1. **アーキテクチャ構成・技術規約・ビジネスルール準拠の根拠**
+       - handbookの各ルールに対してどのように準拠しているかを説明
+    2. **設計書準拠確認表**
+       テーブルごとに以下の表を記載する:
+       | テーブル名 | カラム数(仕様/実装) | PK構成一致 | 型・桁数一致 | Not Null一致 | コード定義enum化 |
+       |---|---|---|---|---|---|
+       | {テーブル名} | {n}/{n} | OK | OK | OK | OK |
+    3. **既存エンティティの規約違反点一覧**（該当する場合）
+       既存エンティティの規約違反を洗い出し、以下の形式で記載する:
+       | エンティティ | 違反観点 | 現状 | あるべき姿 | 準拠 |
+       |---|---|---|---|---|
+       | BasicParmMas | アクセサ | `{ get; set; }` | `{ get; private set; }` | knowledge: 規約3.プロパティのアクセサ |
+       ※「準拠」列にはknowledgeの規約番号またはhandbookのファイル名・セクション名を必ず記載する
+
+    **注意: PR説明は必ず日本語で記載すること。英語で自動生成された場合でも、日本語に書き直すこと。**
+
+16. PRを作成後、CIチェックの完了を待つ。失敗した場合はログを確認して修正する。
+
+17. PRリンクをユーザーに共有し、レビューを依頼する。
+
+### Phase 6: 既存エンティティの規約違反対応（該当する場合のみ）
+
+18. 新規生成時に既存エンティティの規約違反を発見した場合、違反一覧をユーザーに報告する。修正は**別PR**で行う（1PR=1目的の原則）。
+
+## Specifications
+
+### 成果物の品質基準
+- 全エンティティのプロパティ数・型・桁数・PK構成・Not Null制約が仕様書と100%一致すること
+- 全プロパティが `{ get; private set; }` であること
+- 全Not Null stringが `= string.Empty;` で初期化されていること
+- 全コード定義項目がenum型で実装されていること
+- 全Enumのコード値・メンバー名が `code-definitions.md` と完全一致すること
+- 全enum型プロパティにConfigurationで `HasConversion(v => v.ToCode(), v => FromCode(v))` パターンのHasConversionが設定されていること（`HasConversion<string>()` は不可）
+- 全DateTime/DateTime?プロパティにConfigurationで `.HasColumnType(""datetime"")` が設定されていること
+- DB列名にアンダースコアを含むプロパティにHasColumnNameが設定されていること
+- 全業務識別子（カテゴリ1）がValueObject型で実装されていること
+- 全ValueObjectが `sealed class : ValueObject<TValue, TSelf>` パターンで実装されていること
+- 全ValueObject Create()内に `private const int MaxLength` バリデーションが実装されていること
+- SharedKernel ValueObject.cs がテンプレート通りの実装であること（`EqualityComparer<TValue>.Default` パターン）
+- 全ValueObject型プロパティにConfigurationでHasConversionが設定されていること
+- Configurationが `IEntityTypeConfiguration<T>` クラスとして分離されていること（DbContextインライン不可）
+- Create()内のシステム管理項目設定が全エンティティで統一されていること
+- DDLスクリプトのコメントが `-- テーブル名 (列数)` 形式であること
+- `dotnet build` が0エラー・0警告であること
+- PRのベースブランチが `develop` であること（`main` ではない）
+- 1セッション=1PRの原則に従い、割り当てられた全テーブルを1つのPRにまとめること
+
+### 既存エンティティの扱い
+既存エンティティは **一切変更しない**。既存エンティティの規約適用は後続タスクで別途対応する。
+- 既存の `.cs` ファイルを編集・上書きしない
+- 既存の DbContext の既存マッピングは変更しない（新規エンティティの追加のみ行う）
+- 既存エンティティに対する DDL は生成しない
+
+## Advice and Pointers
+
+### Excel読み取りの揺らぎ防止
+- Excelを毎回パースすると項目漏れ・桁数誤読が発生する。Phase 0で1回だけテキスト化し、以降はテキストファイルを参照する。
+- Phase 0が完了済みの場合、Excelを再パースしない。`tobe-docs/entity-spec/` のテキストファイルをSingle Source of Truthとして使用する。
+
+### よくある間違い（過去セッションの実績）
+- enum型プロパティにHasConversionを設定し忘れる → Configurationで **全ての** enum型プロパティにHasConversionを設定する（Nullable enumも含む）
+- **Enumのコード値が仕様書と不一致** → `code-definitions.md` のコード値・表示名と1件ずつ突合せる。Phase 2のEnum仕様確認表を必ず作成してから生成に着手する（過去にCommType, OtherTradeType, SectionType, PermissionType等で不一致が発生）
+- **PK項目の業務識別子をstring型のまま実装してしまう** → ValueObject化判定フローに従い、カテゴリ1（業務識別子）は必ずValueObject化する（過去に全PRで指摘）
+- **ValueObjectをrecordで実装してしまう** → 必ず `sealed class : ValueObject<TValue, TSelf>` パターンを使用する。SharedKernelの基底クラスを継承すること（過去にPR間でrecord vs sealed classが不統一になり修正が発生）
+- **Enum HasConversionに `HasConversion<string>()` を使ってしまう** → `HasConversion<string>()` はEnum名（""Long"",""Short""等）がDBに格納されてしまい、コード定義表のコード値（""L"",""S""等）と不一致になる。必ず `HasConversion(v => v.ToCode(), v => FromCode(v))` パターンを使用する
+- **ValueObject Create()内のMaxLengthバリデーションを省略してしまう** → `ArgumentException.ThrowIfNullOrWhiteSpace()` だけでは不十分。必ず `private const int MaxLength` を定義し、`value.Length > MaxLength` チェックを実装する
+- **SharedKernel ValueObject.cs を独自実装してしまう** → プレイブックのテンプレートをそのままコピーすること。特に Equals/GetHashCode は `EqualityComparer<TValue>.Default` パターンで統一する（`Value.Equals()` パターンは不可）
+- **MaxLength定数を `public const` にしてしまう** → `private const int MaxLength` に統一する（外部から参照する必要はない）
+- **ValueObject型プロパティのHasConversion設定漏れ** → Configurationで全ValueObject型プロパティに `HasConversion(v => v.Value, v => XXX.Create(v))` を設定する。Nullable ValueObjectはnullハンドリングが必要
+- **Create()内のシステム管理項目設定がPR間で不統一** → CreateUser=string.Empty, CreateDateTime=DateTime.UtcNow, LastUpdateUser=string.Empty, LastUpdateDateTime=DateTime.UtcNow を全エンティティで統一する
+- **DateTime型プロパティに `.HasColumnType(""datetime"")` を設定し忘れる** → EF Coreデフォルトのdatetime2とDDL仕様のDATETIMEが不一致になる。全DateTime/DateTime?プロパティにConfigurationで `.HasColumnType(""datetime"")` を明示的に設定する（過去に全3セッションで漏れが発生）
+- **DDLスクリプトのコメントに日本語テーブル名を含めてしまう** → コメント形式は `-- テーブル名 (列数)` とする（例: `-- Contract_F (47列)`）。日本語テーブル名は含めない（過去に全3セッションで指摘）
+- DB列名にアンダースコアを含むカラム（例: `TotalLots_L`, `TotalAmount_L`）のHasColumnName設定漏れ → C#プロパティ名（`TotalLotsL`）とDB列名（`TotalLots_L`）が異なる場合は必ずHasColumnNameを設定する
+- UploadNoの桁数を9桁にしてしまう → 仕様書の桁数を厳密に確認する（YYYYMMDD+連番の場合は合計桁数を計算する）
+- SystemIdを""FIVE""(4文字)にしてしまう → DB型の桁数を確認する（NVARCHAR(2)なら2文字）
+- PK構成でMarketCdを漏らしてしまう → 仕様書のPK列を全て確認する
+- slnファイルを変更してしまう → slnファイルは変更しない
+- developブランチをfetchせずにPR作成し「base branch does not exist」エラーになる → PR作成前に `git fetch origin develop` を必ず実行する
+- developが見つからない場合にmainにフォールバックしてしまう → mainにフォールバックせず、ユーザーに報告する
+- ローカルのdevelopが古い状態でブランチを作成し、他PRの差分が混入する → 必ず `origin/develop` からブランチを作成する
+
+### 並列セッション構成（デフォルト3セッション）
+
+全テーブルを生成する場合、以下の3セッションに分割して並列実行する。各セッションは独立したブランチで1つのPRを作成する。
+
+**並列セッション間の整合性確保:**
+並列セッションで生成する場合、以下の項目を全セッションで統一する:
+- ValueObject実装パターン: `sealed class : ValueObject<TValue, TSelf>` で統一（`record` 禁止）
+- Configuration分離: 全セッションで `IEntityTypeConfiguration<T>` クラス分離を使用
+- Create()メソッドのシステム管理項目設定: 全セッションで同一パターン（CreateUser=string.Empty, DateTime.UtcNow等）
+- ValueObject化粒度: 全セッションで同一のValueObject化判定フローを適用
+- 同一ValueObjectの重複定義回避: セッション起動前に各セッションが担当するValueObject一覧を確定し、プロンプトに明記する
+
+| セッション | プロジェクト | 対象分類 | テーブル数目安 |
+|---|---|---|---|
+| S1 | master-api | Master（既存除外分）+ System | 約13テーブル |
+| S2 | futures-api | Futures + Option + Work | 約16テーブル |
+| S3 | futures-api | OpenPos-Futures + OpenPos-Option（既存除外分） | 約10テーブル |
+
+**セッション間テーブル割り当て検証:**
+
+3セッション並列実行時、各セッションの冒頭で以下を確認する:
+- 自セッションの担当テーブル一覧を出力する
+- 全対象テーブル（既存除外後）が3セッションのいずれかに割り当てられているか確認する（**不足チェック**）
+- 同じテーブルが複数セッションに割り当てられていないか確認する（**重複チェック**）
+- 割り当てテーブル数の合計が全対象テーブル数と一致するか確認する
+
+**利点:**
+- 3セッション並列実行でwall-clock timeを大幅短縮
+- 1セッション=1PRでDbContext競合が発生しない（S2とS3は同じFuturesDbContextだが、マージ順序を制御すれば問題なし）
+- PRが3つなのでレビュー負荷が適切
+
+**マージ順序の注意:**
+- S1（master-api）は独立しているため、いつでもマージ可能
+- S2とS3は同じFuturesDbContextを変更するため、一方をマージした後にもう一方をrebaseする必要がある
+
+### 既存コードとの整合性
+- 既存エンティティに規約違反がある場合（`{ get; set; }`, `= default!;` 等）、新規エンティティでは正しい規約に従う。既存の違反修正は別PRで行う。
+
+## Forbidden Actions
+
+- Phase 0が未完了の状態でPhase 3（エンティティ生成）に進んではならない
+- Phase 2（生成前仕様確認）を完了せずにPhase 3（エンティティ生成）に進んではならない
+- ユーザーの承認なしにPhase 0の抽出結果を確定してはならない
+- Phase 0完了後にExcelを再パースしてはならない（`tobe-docs/entity-spec/` のテキストファイルをSingle Source of Truthとする）
+- エンティティ項目定義にない項目を追加してはならない
+- エンティティ項目定義と異なる型・桁数で実装してはならない
+- Enumのコード値を `code-definitions.md` と異なる値で生成してはならない
+- DateTime型プロパティのConfiguration設定で `.HasColumnType(""datetime"")` を省略してはならない
+- DDLスクリプトのコメントに日本語テーブル名を含めてはならない
+- 業務識別子（カテゴリ1）をstring型のまま実装してはならない（ValueObject化する）
+- ValueObjectを `record` で実装してはならない（`sealed class : ValueObject<TValue, TSelf>` を使用する）
+- ValueObject型プロパティのConfiguration設定でHasConversionを省略してはならない
+- Enum HasConversionに `HasConversion<string>()` を使用してはならない（`HasConversion(v => v.ToCode(), v => FromCode(v))` を使用する）
+- ValueObject Create()内のMaxLengthバリデーションを省略してはならない（`private const int MaxLength` + 長さチェック必須）
+- SharedKernel ValueObject.cs の Equals/GetHashCode 実装をテンプレートから変更してはならない（`EqualityComparer<TValue>.Default` パターンで統一）
+- MaxLength定数を `public const` にしてはならない（`private const` で統一）
+- 並列セッション間でValueObject実装パターンやConfiguration分離方式を不統一にしてはならない
+- develop / mainへの直接pushをしてはならない
+- PRのベースブランチを `main` にしてはならない（必ず `develop` を使用する。developが見つからない場合はユーザーに報告する）
+- プロンプトで割り当てられていないテーブルを生成してはならない（他セッションの担当テーブルを侵食しない）
+- 既存エンティティの規約違反修正をエンティティ新規生成PRに混ぜてはならない（1PR=1目的）
+- slnファイルを変更してはならない
+- 外部ライブラリを追加してはならない（プロジェクト既定のもののみ使用）
+- テストファイルの変更をしてはならない（テストは別タスク）
+- 既存エンティティ（既に `.cs` ファイルが存在するもの）を上書き・再生成してはならない
+- スコープ外の成果物（Repository Interface / Repository実装 / UseCase / Controller / DTO）を生成してはならない
+- 同じテーブルのエンティティを複数回生成してはならない
+","published","team","org-f0aabefe9bcb4ccb994e4469608a3921","2026-02-27T02:41:08.083993Z","2026-03-04T01:10:39.478303Z","","","","",""
+"playbook-bd0e6e8556d84acb973912c6fb50e7f7","UT仕様書作成 Playbook","# UT仕様書作成 Playbook
+
+## Overview
+
+添付のテスト規約・設計資料・ソースコードをもとに、対象機能のユニットテスト（UT）仕様書を作成する。対象はバックエンド（C# / ASP.NET Core）のアプリケーション層およびドメイン層であり、クリーンアーキテクチャに準拠した構成で仕様書を出力する。
+
+## What's Needed From User
+
+- **対象機能名**（例: 「FV5050 Open Position Details (Futures) Excel ダウンロード」）
+- **対象サービス**（例: futures-api, master-api）
+- **テスト規約ファイル**（TEST_STANDARD.md を添付）
+- **既存のドメイン層UT仕様書の有無**（既にある場合はそのファイルパス）
+
+## Procedure
+
+### Step 1: 規約・ガイドの読み込み
+
+以下のドキュメントを順に読み、テスト方針・アーキテクチャ・技術規約を理解する。
+
+1. 添付のテスト規約（TEST_STANDARD.md）を全文読み込む
+2. `handbook/PROJECT_OVERVIEW.md`（ビジネスルール）
+3. `handbook/ARCHITECTURE_GUIDE.md`（アーキテクチャ構成）
+4. `handbook/DEVELOPMENT_GUIDE.md`（技術規約）
+
+### Step 2: 設計資料の調査
+
+`asis-docs/` 配下から対象機能に関連する設計書を特定し、読み込む。
+
+- 対象機能の詳細設計書（画面遷移・処理フロー・出力レイアウト等）
+- 関連する共通処理の仕様書（採番共通、時価取得、丸め処理、共通チェック処理等）
+- エンティティ定義書、メッセージ定義表、計算処理仕様
+
+読み込んだ設計書の一覧をユーザーにメッセージで報告する。
+
+### Step 3: ソースコード分析
+
+対象機能に関連する実際のソースコード（.csファイル）をすべて読み込む。
+
+- **Application層**: UseCase クラス（`backend/{service}/src/` 配下）
+- **Domain層**: Entity、Domain Service、Value Object（`Domain/` 配下）
+- **Infrastructure層**: Repository インターフェースの定義を確認（テスト時のモック対象特定のため）
+
+分析の際は以下を実施する。
+- テスト対象コードの責務を明確にし、何を保証すべきかを言語化する
+- ソースコードの分岐構造（if / switch / try-catch / null合体演算子 `??` / null条件演算子 `?.` / 三項演算子）を網羅的に分析し、全条件分岐を一覧化する
+- 各分岐がどの入力条件で通るかを整理する
+- メソッドの全パラメータを確認し、コード中で実際に使用されているか検証する。未使用パラメータがあれば記録する
+- 設計書に記載されているが未実装の機能（バリデーション、分岐、計算等）を特定し記録する
+
+**重要**: 設計資料や仕様書、テスト規約、ソースコードに準拠してUT仕様書を作成する。既存のテストコード（`tests/` 配下の .cs ファイル）は参考にしないこと。
+
+### Step 4: テスト観点の整理
+
+Step 3 の分析結果をもとに、リスクベースでテスト観点を整理する。
+
+- **正常系**: 各業務フローの主要パスが正しく動作すること
+- **異常系**:
+  - コマンド / DTO の全入力フィールドに対する null・空文字・不正値のバリデーション
+  - 依存コンポーネント（リポジトリ・外部サービス）の例外発生時の伝播確認: **全依存コンポーネントそれぞれについて**例外伝播テストを作成すること
+  - ビジネスルール違反時のエラーハンドリング
+- **境界値**: 数値の 0・負数・上限値（`最大値-1`、`最大値`、`最大値+1` の3パターンを必須とする）、文字列の最大長、日付の境界、件数の 0 件・1 件・上限値-1・上限値・上限値+1
+  - 日付計算を含む処理では、閏年/平年、28日月/30日月/31日月、年跨ぎのバリエーションを含めること
+- **出力検証**: 出力項目（Excel カラム、レスポンスフィールド等）がある場合、以下の粒度で検証する観点を含める
+  - 出力カラムが10個以上ある場合、各カラムを個別にテストケース化し、加えて全カラム一括検証テストも追加する
+  - ヘッダー・フッター等の固定出力がある場合、各セル（各出力項目）単位でテストケースを作成する
+  - 個別テストではnull安全性（`?? string.Empty` 等）の分岐も検証対象に含める
+- **実装不備の記録**: Step 3 で発見した未使用パラメータや未実装バリデーションに対応するテストケースを「【実装不備】」として観点に含める
+
+### Step 5: アプリケーション層UT仕様書の作成
+
+対象機能のアプリケーション層UT仕様書を **新規ファイル** として作成する。
+
+- **配置先**: `tobe-docs/internal-design/test-spec/application_unit_test_spec/{機能識別子}.md`
+  - ディレクトリが存在しない場合は作成する
+  - 機能識別子はスネークケースで命名（例: `fv5050_open_position_details.md`）
+
+仕様書には以下のセクションを含める。
+
+1. **対象クラス**: 実際のソースコードに存在するクラス名・名前空間・責務を表形式で記載
+2. **テストクラス**: テストクラス名と名前空間を記載（テストクラス命名: `{SUTクラス名}Tests`）
+3. **依存コンポーネント（すべてモック化）**: インターフェース名・名前空間・役割を表形式で記載
+4. **テストデータ定義**: 正常系のデフォルト入力値、関連マスタデータの値を明記
+5. **テストケース一覧**: 処理ステップごとにセクション分けし、以下の列を持つ表で記載
+   - `#`（連番）
+   - `テストメソッド名`（命名規約: `{メソッド名}_{条件}_{期待結果}`）
+   - `条件`（入力値やモックの振る舞い）
+   - `期待結果`（例外型・メッセージ内容・戻り値・Verify 呼び出し等）
+6. **分岐カバレッジ・マトリクス**: ソースコードの行番号・分岐条件・True/False 側の対応テストケース番号を表形式で記載。分岐対象には `if/switch/try-catch` に加え、null合体演算子（`??`）、null条件演算子（`?.`）、三項演算子も含める
+
+テスト規約の共通ルール（AAA パターン、命名規約等）は規約側で担保するため、仕様書では対象機能固有のテストケース・データ・前提条件・期待結果に集中すること。
+
+アプリケーション層にも実装不備がある場合は、該当テストケースに「【実装不備】」を付記し、備考欄に実装修正後にテスト追加が必要な旨を記載する。
+
+### Step 6: ドメイン層UT仕様書の作成
+
+ドメイン層UT仕様書は機能横断の共通ファイルとして管理する。
+
+- **配置先**: `tobe-docs/internal-design/test-spec/domain_unit_test_spec.md`
+
+**既存ファイルがある場合**: 既存ファイルの適切なセクション（エンティティ / ドメインサービス / バリューオブジェクト / DTO）に追記する。既存の内容は変更しない。
+
+**既存ファイルがない場合**: 新規作成し、以下の構成とする。
+
+```
+# ドメイン層 ユニットテスト仕様書
+
+## 概要
+（FIVEシステム全体のドメイン層UTの概要。特定機能に依存しない記述とする）
+
+## 対象プロジェクト
+（プロダクション/テストプロジェクト名、フレームワーク、カバレッジ目標）
+
+## エンティティ
+（エンティティ一覧表とテストケース。メソッドが追加された際に追記する方針）
+
+## バリューオブジェクト（Value Object）
+（VO一覧とテストケース。追加時に追記する方針。観点: 生成時バリデーション・等価性・不変性）
+
+## DTO（Data Transfer Object）
+（DTO一覧。振る舞いを持たない場合はUT不要の旨は書かず、単に一覧のみ記載）
+
+## ドメインサービス
+（サービスごとのテストケース詳細）
+```
+
+ドメイン層の記述ルール:
+- **特定機能に依存する書き方にしない**。エンティティやドメインサービスは複数機能から利用されるため、機能名をセクション見出しに使わない
+- エンティティに現時点でメソッドがない場合でも「UT不要」とは書かない（将来の追加に備える）
+- ドメインサービスのテストケースでは、テスト対象と観点（正常系・異常系・境界値）を表形式で記載し、分岐カバレッジ・マトリクスも含める
+- **実装上の不備**（未使用パラメータ、不足しているバリデーション等）を発見した場合は、該当テストケースに「【実装不備】」を付記し、実装修正後にテスト追加が必要な旨を備考に記載する
+
+### Step 7: セルフレビュー
+
+仕様書を作成したら、以下の観点でセルフレビューを行う。
+
+- テストケースの命名規約がテスト規約に準拠しているか（`{メソッド名}_{条件}_{期待結果}`）
+- 対象クラス・メソッド・名前空間が実際のソースコードと一致しているか
+- 全分岐条件に対応するテストケースが存在するか（分岐カバレッジ・マトリクスで確認）
+- コマンド / DTO の全入力フィールドに対するバリデーションテストが存在するか
+- 設計書に記載されている全処理ステップがテストケースでカバーされているか
+
+### Step 8: ブランチ作成・コミット・PR
+
+1. `develop` ブランチから作業ブランチを作成する
+   - ブランチ名: `docs/{機能識別子}-ut-spec`（例: `docs/fv5050-ut-spec`）
+2. 作成した仕様書ファイルをコミットする
+   - コミットメッセージ形式: `docs : {機能名} UT仕様書を作成`
+3. PR を作成する
+   - PR タイトル: `docs : {機能名} UT仕様書作成`
+   - PR 説明は日本語で記載し、PRテンプレートに従う
+4. ユーザーにPRのURLと作成したテストケース数のサマリを報告する
+
+## Specifications
+
+- 出力ファイルはすべて Markdown 形式
+- アプリケーション層UT仕様書は機能ごとに1ファイル（`application_unit_test_spec/{機能識別子}.md`）
+- ドメイン層UT仕様書は1ファイル（`domain_unit_test_spec.md`）に集約し、セクション単位で追記
+- テストメソッド命名規約: `{メソッド名}_{条件}_{期待結果}`（英語）
+- テストケースの観点: 正常系・異常系・境界値を網羅
+- テスト対象のコンポーネント名・クラス名・メソッド名は、すべて実際のソースコードに存在するものを使用する。設計書から推測した架空のクラス名を使わない
+- 結合テスト仕様書・総合テスト仕様書は作成しない（スコープ外）
+
+## Advice and Pointers
+
+- テスト規約の共通ルール（AAAパターン、1テスト=1シナリオ、独立性等）は仕様書に繰り返し記載しない。機能固有の内容に集中する
+- Application層のテストでは依存をすべてMoq でモック化する。モック対象はリポジトリとドメインサービスのインターフェース
+- Domain層のテストではリポジトリへの依存がないため、純粋なロジックテストとして記述する
+- 分岐カバレッジ・マトリクスはソースコードの実際の行番号を参照して作成し、全分岐をテストケースでカバーする
+- Excel 出力等のカラム単位の検証が必要な場合、全カラムの個別検証テスト＋一括検証テストの両方を含める。ヘッダー行も各セル単位でテストケースを作成する
+- `[Fact]` と `[Theory]` の使い分け方針はテスト規約に委ねるため、仕様書では記載不要
+
+## Forbidden Actions
+
+- 既存のテストコード（`tests/` 配下）を参考にしてUT仕様書を作成すること
+- ドメイン層UT仕様書を機能ごとに分割すること（1ファイルに集約する）
+- アプリケーション層UT仕様書を複数機能で1ファイルにまとめること（機能ごとに分割する）
+- 設計書から推測した架空のクラス名・メソッド名を使用すること
+- ドメイン層の既存UT仕様書の内容を変更・削除すること（追記のみ）
+","published","team","org-f0aabefe9bcb4ccb994e4469608a3921","2026-03-03T01:20:43.801423Z","2026-03-03T05:34:39.406296Z","","","","",""
+"playbook-c693a600c9284a3781970714b15e5823","FIVE 画面実装レビュー","Playbook: FIVE 画面実装レビュー
+
+## Overview
+
+FIVE（Futures Input and Verifying Engine）の画面実装（フロントエンド・バックエンド）が完了した後に実施するレビュー用プレイブックである。設計書・規約書・handbookへの準拠状況、BE/FE間の整合性、コーディング規約の遵守をチェックリスト形式で網羅的に検証する。
+
+## What's Needed From User
+
+- レビュー対象のPR番号（フロントエンド / バックエンド、それぞれ）
+- 対象画面の画面ID（例: FV10101）
+- 対象画面の設計書パス（例: `asis-docs/【FIVE】02-02-1010_Contract Input (Futures).xlsx`）
+- 対象画面の詳細設計書パス（例: `asis-docs/【詳細設計書】FV1010_Contract Input (Futures).xlsx`）
+- メッセージ定義表のパス（例: `asis-docs/【FIVE】02-03-0020_メッセージ定義.xlsx`）
+- レビュー観点の指定（全体 / バックエンドのみ / フロントエンドのみ）
+
+## Procedure
+
+1. リポジトリの `playbook/FIVE画面実装レビュープレイブック.md` を読み込み、全体の手順・チェックリストを把握する
+2. プレイブックの Step 1〜Step 8 に従い、順番にレビューを実施する
+3. レビュー結果をプレイブックの Step 8 で定義された報告フォーマットに従い報告する
+
+## Specifications
+
+- レビューの詳細手順・チェックリスト・Advice and Pointers・Forbidden Actions は全て `playbook/FIVE画面実装レビュープレイブック.md` に記載されている。必ずこのファイルの最新版を参照すること
+- handbook と設計書・規約書で矛盾がある場合の優先度: handbook（最優先） > 設計書 > 規約書
+- 全チェック項目について OK / NG の判定結果を報告すること
+- NG項目には具体的なファイルパスと修正提案を含めること
+","published","team","org-f0aabefe9bcb4ccb994e4469608a3921","2026-03-16T02:49:24.774487Z","2026-03-16T02:49:24.774487Z","","","","",""
+"playbook-fff4515e9e304fac86a01032e0bed37d","API機能実装 Playbook（画面設計書の視覚情報取得を含む）","playbook/five-api-screen-implementation-playbook.mdを確認すること。","published","team","org-f0aabefe9bcb4ccb994e4469608a3921","2026-03-18T07:58:51.662827Z","2026-03-18T07:58:51.662827Z","","","","",""
+"playbook-733f95cd3e684e008ec504d15abe5404","現行FIVE仕様変更プロンプト作成","# 現行FIVE仕様変更プロンプト作成
+
+## Overview
+
+FIVEシステム（先物・オプション取引管理システム）の仕様変更タスクにおいて、影響範囲と修正箇所を漏れなく特定し、Devinが迷わず仕様変更を実施できるプロンプトを作成する。
+調査はFIVEシステム固有のアーキテクチャ（3層構造＋バッチ処理、Spring.NET DI、iBATIS.NET、ExtJS 4）とドメイン知識（FVモジュール体系、Futures/Option区分、コード区分等）を踏まえた体系的な手順で行う。
+
+## What's Needed From User
+
+- 仕様変更の概要（何をどう変えたいか）
+- 対象リポジトリ（BSE2-E2-Devin/BSE1-E2-Devin-AsIs）
+- 変更対象の機能・画面名（わかる場合はFVモジュールID）
+- 変更の背景・目的（任意だが、あると調査精度が向上する）
+
+## Procedure
+
+### Step 1: 仕様変更の分類とスコープ特定
+
+1. ユーザから提供されたタスク概要を理解し、以下の変更パターンのどれに該当するか分類する
+   - **既存要素の変更**: 既存の項目・ロジック・テーブル等の修正。ModeSelect/Data双方のService・Controller・SqlMap・JSに波及しうる
+   - **新規要素の追加（独立型）**: 既存ロジックに影響しない純粋な追加。新FVモジュール一式の追加とSpring.NET設定への登録が必要
+   - **新規要素の追加（既存ロジック関与型）**: 追加要素が既存の業務ロジックに組み込まれる。BusinessCommon・ComboxUtil・Constant・条件分岐の修正が必要
+   - **既存要素の削除**: Spring.NET設定からのオブジェクト削除、SqlMap登録の除去、ExtView定義の削除、参照箇所の除去
+2. 変更対象のFVモジュールIDを特定する。FVモジュールID体系を参照して機能カテゴリを判定する
+   - `FV00xxx`: Menu系（ログイン、Commodity Selection、メニュー）
+   - `FV1xxxx`: Input - Futures系（約定入力、Upload、Transfer、Offset、時価入力）
+   - `FV2xxxx`: Input - Option系（約定入力、権利行使、Offset、時価入力）
+   - `FV30xxx`: Verify/Position Transmit系
+   - `FV4xxxx`: MasterEntry系（マスタメンテナンス）
+   - `FV5xxxx`: Output - Futures系（Excel帳票出力）
+   - `FV6xxxx`: Output - Option系（Excel帳票出力）
+   - `FV8xxxx`: Batch系（日次・月次バッチ処理）
+3. Futures/Option/両方のどれに影響するか判定する
+4. 多くの機能はModeSelect画面（検索・選択）とData画面（詳細操作）のペアで構成される（例: FV10101/FV10102）。片方の変更がもう片方に波及しないか確認する
+5. **複数の変更要素がある場合、変更要素間の相互作用を分析する。** 各変更要素を個別に分析するだけでなく、変更要素を組み合わせたときにのみ発生する影響を明示的に洗い出す。具体的には以下の問いに答えよ:
+   - 変更要素Aと変更要素Bが同時に影響する箇所（交差点）はどこか？
+   - ある変更要素が導入する新しいフィールド・区分値は、別の変更要素が影響する計算式・ロジックに組み込まれるべきか？
+   - 変更要素を個別に適用した場合は正常だが、組み合わせた場合にのみ発生する不整合はないか？
+
+### Step 2: ドメイン推論による影響仮説の立案
+
+**コード調査に入る前に、変更要素のドメイン上の意味を分析し、影響仮説を立案する。** このステップの目的は「何を探すべきか」をドメイン知識から導出し、コード検索の方向性を定めることである。コード検索結果から帰納的に影響を発見するだけでは、検索スコープ外の影響を見落とす。ドメイン推論で演繹的に「影響があるはず」の仮説を先に立て、コード調査でそれを検証する。
+
+6. **各変更要素のドメイン上の意味を明確にする。** 変更要素の技術的な説明（「フィールドを追加する」「区分値を追加する」）ではなく、業務ドメインにおける意味（「どのような業務概念を表すか」「業務上どのような場面で使われるか」）を記述せよ。一般的な業界知識・取引慣行も活用し、変更要素が業務上どのような役割を持つか推論すること。
+7. **ドメイン知識から、変更要素が影響しうる業務概念・計算を列挙する。** 各変更要素について、以下の問いに答えよ:
+   - この変更要素は、既存のどの業務概念（金額、数量、損益、手数料、建玉評価、ポジション等）と関係するか？
+   - この変更要素が導入されることで、既存の計算式・導出ロジックの前提条件が変わるものはないか？
+   - この変更要素は、特定の条件下でのみ既存ロジックに影響するか？（例: 特定の取引種別のときのみ計算式が変わる等）
+8. **影響仮説を具体的な検証項目として定義する。** 各仮説について「何を」「どこで」検証すべきかを記述し、後続のコード調査ステップで漏れなく検証する。仮説は出力ドキュメントの「ドメイン推論と検証結果」セクションに記録し、各仮説の検証結果（確認/否定/未確認）を追跡すること。
+
+### Step 3: 業務フロー上の位置づけ確認
+
+9. 変更・追加要素が以下の業務フローのどこに関わるかを確認する
+   - ログイン → Commodity Selection → メニュー → Input/Output/MasterEntry
+   - 約定入力 → Transfer → Offset → 帳票出力
+   - バッチ開始(FV8010) → BB時価取込(FV8030) → Option満了(FV8040) → ガベージ(FV8060) → バッチ終了(FV8010)
+10. 状態遷移への影響を確認する
+   - 権利行使ステータス（RightsExerciseStatus）の遷移: A(Active/Contract), C(Cancelled), E(Exercised), O(Offset/手仕舞い), P(Pending)
+   - 約定→Transfer→Offsetのライフサイクルにおける操作制限（Transfer済みチェック: E00000-014、Offset済みチェック: E00000-013）
+
+### Step 4: トップダウン分析（機能→コード）
+
+11. 影響するFVモジュールを起点に、アーキテクチャ各層の修正箇所を追跡する
+
+| 層 | 主要構成要素 | 調査観点 |
+|---|---|---|
+| **UI（ExtJS 4）** | `*Layout.js` + `*.js`（ExtView定義） | 画面レイアウト、コンボボックス（`ComboxUtil`）、グリッド定義、バリデーション、画面遷移 |
+| **Controller** | `*Controller.cs`（`Controller.xml`で定義） | リクエスト受付、View/Content返却、セッション管理、エラーハンドリング |
+| **Service** | `*Service.cs`（`Service.xml`で定義） | 業務ルール、計算ロジック、バリデーション、トランザクション制御 |
+| **DAO（iBATIS.NET）** | `FiveDao.cs` + `Config/SqlMap/*.xml` | SQL文、パラメータマッピング、結果マッピング |
+| **バッチ処理** | `FV80xx.Batch/Service/`、`Program.cs` | 日次/月次バッチ処理、ストアドプロシージャ呼び出し |
+| **DB** | `SQL_SP/`, `SQL_VIEW/`, `Config/Schema/` | テーブル定義、SP、ビュー、XSDスキーマ |
+
+12. UI層の詳細調査
+   - JSファイルは `*_ModeSelect.js` + `*_ModeSelectLayout.js`（または `*_Data.js` + `*_DataLayout.js`）のペアで構成される。Layout.jsは画面構成、本体JSはイベントハンドラ・AJAX通信を定義する
+   - ExtView定義ファイルとFVモジュールカテゴリの対応:
+     - `Config/ExtView/MenuView.xml` → FV00xxx（ログイン、Commodity Selection、メニュー）
+     - `Config/ExtView/InputView.xml` → FV1xxxx/FV2xxxx（Futures/Option入力系）
+     - `Config/ExtView/OutputView.xml` → FV5xxxx/FV6xxxx（Futures/Option出力系）
+     - `Config/ExtView/MasterEntryView.xml` → FV4xxxx（マスタメンテナンス系）
+     - `Config/ExtView/VerifyPositionTransmitView.xml` → FV30xxx（検証/ポジション送信系）
+     - `Config/ExtView/FiveBaseView.xml` → 全画面共通の基底定義
+   - コンボボックス表示パターン（`COMBOX_TYPE_11/22/32/33`）：コード表示、名称表示、コード:名称表示
+13. Spring.NET設定ファイル（`Controller.xml` → `Service.xml` → `Dao.xml`）で依存関係を確認する
+
+### Step 5: ボトムアップ分析（データ→機能）
+
+14. DB変更がある場合、以下を確認する
+    - 対象テーブルのXSDスキーマ（`Config/Schema/`配下）を確認・更新する
+    - 対象テーブルを参照するSqlMap（`Config/SqlMap/`配下）を検索する。SELECT文のカラムリスト、INSERT文のVALUES、UPDATE文のSET句に新カラムを追加する
+    - SqlMapを使用するService/Controllerを特定する
+    - 新しい日時カラムを追加する場合は`Dao.xml`の`DBServerDateTimeList`への追加が必要か確認する
+    - `SqlMap.xml`（マスター設定ファイル）にSqlMapの登録漏れがないか確認する
+15. データ整合性への影響を確認する
+    - 既存データのマイグレーションが必要か（既存レコードの変換・初期値設定等）
+    - 新項目が必須/任意のどちらか、既存データに対する初期値は何か
+    - 限月（Delivery Month）の有効性管理（`DEL_MONTH_VALIDATE`=""1"" / `DEL_MONTH_INVALIDATE`=""0""）への影響
+16. 関連テーブルへの波及を確認する。以下はFIVEシステムの主要テーブルカテゴリであるが、**この一覧に含まれないテーブルも存在しうるため、変更対象のフィールド名・テーブル名でSqlMap・SP・ビューを横断検索し、影響するすべてのテーブルを発見すること。**
+    - **マスタテーブル**: `SectionID_Mas`, `Commodity_Mas`/`CommodityGroup_Mas`, `Market_Mas`, `Broker_Mas`/`BrComm_Mas`, `AccountNo_Mas`/`AccountGroup_Mas`(`Permission_Mas`), `O_Delivery_Mas`, `TickerConversion_F/O` 等
+    - **トランザクションテーブル**: `Contract_F`/`Contract_O`, `ContractLog_F`/`ContractLog_O`, `TransferLog_HDR`/`TransferLog_DTL`, `ProfitLoss_F_HDR/DTL`/`ProfitLoss_O_HDR/DTL`, `Commission`, `CurrentPrice_F`, `NumberingTable` 等
+    - **ワークテーブル**: `W_OpenPosPrint_F/O`, `W_ProfitLossPrint_O`, `W_CommissionPrint_F` 等（帳票出力用）
+    - **ストアドプロシージャ・ビュー**: `SQL_SP/`配下の全SPと`SQL_VIEW/`配下の全ビューを検索し、変更対象のテーブル・カラムを参照するものを特定すること
+
+### Step 6: クロスカット分析（横断的影響）
+
+17. 以下の共通部品への影響を確認する。**各ファイルについて、列挙されたメソッド名だけでなく、ファイル内を変更対象のフィールド名・区分値・関連キーワードで検索し、影響するすべての箇所を発見すること。** 列挙はあくまで代表例であり、網羅的なリストではない。
+    - **`BusinessCommon.cs`**: 業務共通関数。変更は全モジュールに影響する。変更対象に関連するメソッドをファイル内検索で特定すること
+    - **`ComboxUtil.cs`**: コンボボックスデータ取得。マスタ変更時はコンボボックスの選択肢に影響する
+    - **`Constant.cs`**: 定数定義（コード区分LZ00〜LZ16、操作モード、コンボボックス種類等）。新コード値の追加時は必ず確認する
+    - **`FiveController.cs`**: 基底コントローラ（認可、ログ、エラーハンドリング）。全画面に影響する
+    - **`FiveUserInfo.cs`**: セッション情報。セッション項目の追加・変更は全機能に波及する
+    - **`FVValidatorService.cs`**: オンライン/バッチ排他制御。新機能追加時はチェック組み込みの要否を確認する
+    - **`FiveMessage.xml`**: メッセージリソース。新エラーパターン追加時はメッセージID体系（共通: `E00000-xxx`、業務: `E{ModuleID}-xxx`）に従って登録する
+
+### Step 7: 業務ルール・計算ロジックの影響確認
+
+18. 以下の業務ルール・条件分岐への影響を確認する
+    - **Futures/Option区分による分岐**: `FuturesOption == Constant.FUTURES`等。一方の変更が他方に影響しないか確認する
+    - **コード区分（LZxx）による分岐**: 新コード値追加時は、変更対象の区分コードを参照するすべてのif/switch文を検索し、漏れなくケースを追加する。`Constant.cs`で区分コードの定数名を確認し、その定数名および区分値リテラルでコード全体をgrep検索すること
+    - **操作モードによる分岐**: MODE_NEW, MODE_UPDATE, MODE_DELETE, MODE_REFERENCE, MODE_SELECT_AUTO_OFFSET, MODE_SELECT_OFFSET。Data画面ではモードごとに処理パスが異なる
+    - **デフォルト処理（else/default）の安全性**: 新コード値・ステータス値追加時に既存のelse/default句で不適切な動作をしないか確認する
+19. バリデーションルールの拡張要否を確認する。**`BusinessCommon.cs`内のCheck系メソッドを検索して変更対象に関連するバリデーションを特定すること（`Check`でメソッド名をgrep）。** また、新しい入力項目に対する個別バリデーションの追加要否も確認する。`FVValidatorService`のオンライン/バッチ排他チェックへの影響も確認する。
+20. **計算・集計ロジックへの影響を、Step 2で立案したドメイン仮説を検証する形で網羅的に調査する。** 調査は以下の全層を対象とし、いずれの層も省略しないこと:
+    - **共通部品層**: `BusinessCommon.cs`等の共通メソッド内の計算ロジック
+    - **Input層**: 各DataServiceクラス内のインライン計算（金額算出、手数料計算、損益計算等のメソッド内処理）
+    - **Output層**: 各DownloadServiceクラス内の導出計算（帳票出力時に行われるL-Amount, S-Amount, E_P_L等の算出処理）
+    - **Batch層**: バッチServiceクラス内の集計・計算処理
+    - **DAO層**: SqlMap内のSQL演算式（SELECT句内の計算、CASE式等）
+
+    調査は以下の「問い」に答える形で行う:
+    - **問い1: 新規フィールドは既存の導出項目の計算式に影響するか？** → 変更対象のフィールドが金額・数量・率などの計算に関わりうるドメイン概念の場合、既存の導出項目の計算式を上記全層にわたり検索し、新フィールドが計算式の入力変数として組み込まれるべきか判断せよ。検索の手がかり: 金額系カラム名（Amount, Total, Sum, Tax, Price, Qty等）を含む代入文・SQL式をgrepし、その計算構造を確認する
+    - **問い2: 新しい区分値の追加により、既存の一律適用計算式が区分別に分岐すべきか？** → 現在一律で適用されている計算式のうち、新区分値の導入によって「区分ごとに異なる計算式」に変更されるべきものがないか、上記全層で検索せよ。計算式内で区分値が既に参照されている箇所だけでなく、参照されていないが本来参照すべき箇所も含めて洗い出すこと
+    - **問い3: 複数の変更要素の組み合わせでのみ発生する計算への影響はないか？** → 例えば「区分値の追加」＋「新規フィールドの追加」が同時に行われる場合、「新区分のときにのみ新フィールドが計算に使われる」といった複合的な影響がないか確認せよ
+
+### Step 8: 設定ファイル・非機能面の更新確認
+
+21. 以下の設定ファイルの更新要否を確認する
+
+| ファイル | 役割 | 変更が必要なケース |
+|---|---|---|
+| `Config/Service.xml` | Service定義（Dao/SequenceNoServiceの注入） | 新Service追加、依存関係変更 |
+| `Config/Controller.xml` | Controller定義（Serviceの注入） | 新Controller追加、Service参照変更 |
+| `Config/Dao.xml` | Dao定義（SqlMap/DTAccess、RowVersion設定、DBServerDateTimeList） | 新Dao追加、日時カラム追加 |
+| `Config/SqlMap.xml` | SqlMapファイルの一覧管理 | 新SqlMap追加 |
+| `Config/SequenceNoSqlMap.xml` | 採番用SqlMap | 新採番ルール追加 |
+| `Config/ExtView/*.xml` | 画面定義（FormID、JSファイルパス） | 新画面追加 |
+| `Config/Schema/*.xml` | テーブルXSDスキーマ | カラム追加・変更 |
+| `Config/ExcelTemplate/` | 帳票出力用Excelテンプレート | 帳票項目変更 |
+| `Config/MessageResource/FiveMessage.xml` | エラー・警告・情報メッセージ | 新エラーパターン追加 |
+
+22. システムテーブル・マスタデータの更新要否を確認する
+    - `PF_SYS_MENU_DEFINE` / `PF_SYS_FORMS`: メニュー定義・画面定義。新画面追加時に登録が必要
+    - `PF_SYS_CONTROL_DISPLAY_CONFIG` / `PF_SYS_CONTROLS`: 画面コントロール表示設定
+    - `固定値定義ﾏｽﾀ`: システム定数（検索結果最大件数`MaxSelectCount`、出力結果最大件数`MaxDownloadCount`等）
+    - `OnlineProcessControl_Mas`: バッチ/オンライン排他制御フラグ
+    - `NumberingTable` / `SequenceNoSqlMap.xml`: 新しい採番が必要な場合
+23. 非機能面の影響を確認する
+    - **排他制御**: 楽観的排他制御（RowVersion）、バッチ/オンライン排他（OnlineProcessControl_Mas）、Position Transmit排他
+    - **権限制御**: Permission_Mas、PERMISSION_TYPE（0=無効, 1=登録, 2=参照）、RoleCd、PermissionType。新機能追加時は権限チェックの組み込みが必要か確認する
+    - **認証**: SAPシングルサインオン（`MYSAPSSO2`クッキー）、IDMServiceとのWeb Reference連携、セッションタイムアウト（`E00000-060`）。認証フローの変更時は`LoginController`/`LoginService`（FV00001/FV00011/FV00021の3環境分）を確認する
+    - **ログ・監査証跡**: FiveController.OnException/OnActionExecuting、FIVEEventLog、Logger.SystemLog/OperationLog。新機能追加時はログ出力の組み込みを検討する
+    - **性能**: データ量増加やロジック追加による処理時間への影響、SqlMapのキャッシュ設定（`cacheModelsEnabled`）への影響
+
+### Step 9: 影響マトリクス作成と出力
+
+24. 上記調査結果を踏まえ、FVモジュール × 変更内容で影響有無と影響度（大/中/小）を整理する。**影響度の判定では、フィールドの追加・表示だけでなく、そのモジュール内の計算ロジックへの影響を必ず別軸で評価すること。** フィールド追加が自動対応であっても、計算式に影響がある場合は影響度を引き上げる。
+25. **Step 2で立案したドメイン仮説の検証結果を確認する。** すべての仮説について「確認済み」「否定」「未確認」のいずれかを記録する。「未確認」の仮説が残っている場合は、追加調査を行うか、「Devinが推測した事項」に移すこと。
+26. 調査過程で独自に推測・判断した内容を明確に切り出して記録する
+27. 出力フォーマットに従い、プロンプトを作成する
+
+### Step 10: 見落としチェック（最終検証）
+
+28. 以下のチェックリストを使い、見落としがないか最終確認する
+
+**ドメイン仮説の検証漏れ**
+- [ ] Step 2で立案したすべてのドメイン仮説について、コード調査による検証が完了しているか
+- [ ] ドメイン推論で「影響があるはず」と判断した箇所が、影響マトリクスに反映されているか
+
+**コード値・区分値関連**
+- [ ] 新しいコード区分（LZxx）を追加したとき、`Constant.cs`に定数を追加したか
+- [ ] 新しいコード値を追加したとき、`BusinessCommon`内のバリデーションメソッドを検索し、該当するメソッドに新コード値を追加したか
+- [ ] 新しいコード値を追加したとき、既存のif/switch文のelse/default処理で問題が起きないか
+- [ ] 新しいRightsExerciseStatusを追加したとき、権利行使操作（FV20201/FV20202）の前提条件チェックを更新したか
+
+**Spring.NET DI設定関連**
+- [ ] 新しいServiceを追加したとき、`Service.xml`にobject定義とDao参照を登録したか
+- [ ] 新しいControllerを追加したとき、`Controller.xml`にobject定義とService参照を登録したか
+- [ ] 新しいSqlMapを追加したとき、`SqlMap.xml`の`<sqlMaps>`セクションに登録したか
+
+**データベース関連**
+- [ ] テーブルにカラムを追加したとき、対応するXSDスキーマ（`Config/Schema/`）を更新したか
+- [ ] 新しい日時カラムを追加したとき、`Dao.xml`の`DBServerDateTimeList`に追加したか
+- [ ] テーブル変更に伴い、`SQL_SP/`配下のストアドプロシージャと`SQL_VIEW/`配下のビューを検索し、影響するものを更新したか
+- [ ] 新しい採番が必要な場合、`NumberingTable`と`SequenceNoSqlMap.xml`を更新したか
+
+**画面・UI関連**
+- [ ] 新画面を追加したとき、適切なExtView定義ファイル（InputView.xml等）にFormID・JSファイルを登録したか
+- [ ] コンボボックスの選択肢に影響する場合、`ComboxUtil.cs`と対応するSqlMapを更新したか
+- [ ] 新項目を追加したとき、既存のExcel帳票出力（FV5xxxx/FV6xxxx）に影響しないか
+
+**排他制御・整合性関連**
+- [ ] 新機能に`FVValidatorService`の排他チェック（バッチ排他、Position Transmit排他）を組み込んだか
+- [ ] 新テーブルに`RowVersion`カラムを設けたか（楽観的排他制御が必要な場合）
+- [ ] 新テーブルに`CreateDateTime`/`LastUpdateDateTime`カラムを設けたか
+
+**Futures/Option並行性関連**
+- [ ] Futures側の変更がOption側に波及しないか（またはその逆）を確認したか
+- [ ] `BusinessCommon`のFutures/Option分岐（`FuturesOption == Constant.FUTURES`）に影響しないか
+
+**バッチ処理関連**
+- [ ] 新バッチを追加したとき、`Program.cs`のMain関数にバッチID判定とサービス名設定を追加したか
+- [ ] 新バッチ追加時に`OnlineProcessControl_Mas`による排他制御を組み込んだか
+- [ ] バッチの実行順序（FV8010(開始) → FV8030 → FV8040 → FV8060 → FV8010(終了)）に影響しないか
+
+**環境・認証関連**
+- [ ] ログイン処理の変更時、3環境分（本番FV00001/検証FV00011/本番TUD FV00021）すべて修正したか
+- [ ] 新機能が`PF_SYS_MENU_DEFINE`/`PF_SYS_FORMS`のメニュー・画面定義に登録されているか
+- [ ] 新機能に対する権限設定（`Permission_Mas`）が定義されているか
+
+**メッセージ・ログ関連**
+- [ ] 新しいエラーパターンに対するメッセージを`FiveMessage.xml`に登録したか
+- [ ] メッセージIDの体系（共通: `E00000-xxx`、業務: `E{ModuleID}-xxx`）に従っているか
+- [ ] 新機能にイベントログ出力（`FIVEEventLog`またはWindows EventLog）を組み込んだか
+
+**計算ロジック・導出項目関連**
+- [ ] 新規フィールドが既存の導出項目の計算式に入力変数として組み込まれるべきか、全層（共通部品・Input Service・Output DownloadService・Batch Service・SqlMap）で確認したか
+- [ ] 新しい区分値の追加により、既存の一律適用計算式が区分別に分岐する必要がないか、全層で確認したか
+- [ ] 「影響度小・自動対応」と判定したモジュールに、インライン計算ロジックが存在しないか再確認したか
+- [ ] 複数の変更要素を同時に実施する場合、変更要素の組み合わせによる複合影響を確認したか
+
+## Specifications
+
+- 調査はStep 1〜10の全ステップを実行し、該当しないステップは「該当なし」と明記する
+- 修正箇所はソースコードファイルパスと行数を特定し、リンクを含める
+- 出力フォーマットの「概要」セクションは、ユーザー目線でシステムがどう変わるか、ロジック変更箇所がどこかを明示する
+- 推測・仮定した内容は「Devinが推測した事項」セクションに必ず切り出し、ユーザーが判断できるようにする
+
+## Output Format
+
+調査完了後、以下のフォーマットでプロンプトを出力する。
+
+```markdown
+## 概要
+
+### ユーザー影響（この変更でシステムがどう変わるか）
+- 画面操作の変化: （ユーザーが操作する画面でどのような変化があるか）
+- データ出力の変化: （帳票・表示データがどう変わるか）
+- 業務フローの変化: （業務手順に変更があるか）
+
+### ロジック変更箇所の概要
+- 変更対象のFVモジュール: （FVモジュールIDと機能名）
+- 変更パターン: （既存要素の変更/新規追加（独立型）/新規追加（既存関与型）/既存要素の削除）
+- 影響するアーキテクチャ層: （UI/Controller/Service/DAO/Batch/DB）
+
+## ドメイン推論と検証結果
+
+### 立案した影響仮説
+| # | ドメイン推論 | 影響仮説 | 検証結果 | 検証で確認した箇所 |
+|---|---|---|---|---|
+| 1 | （業務ドメインの知識に基づく推論） | （この推論から導かれる具体的な影響仮説） | 確認/否定/未確認 | （コード調査で確認したファイル・行） |
+
+## タスク詳細
+
+### 修正箇所一覧
+各修正箇所について以下を明示する:
+- ファイルパス（リポジトリ内の相対パス）と行数
+- ソースコードへのリンク
+- 具体的な修正内容と修正方針
+
+### 影響マトリクス
+| FVモジュール | 変更内容 | フィールド追加影響 | 計算式影響 | 総合影響度 | 対応方針 |
+|---|---|---|---|---|---|
+| （モジュールID） | （変更の概要） | 大/中/小/なし | 大/中/小/なし | 大/中/小 | （対応方法） |
+
+## タスク完了基準
+- タスクが完了したと判断するための具体的な基準
+- 各修正箇所が正しく修正されていること
+- 影響範囲内の既存機能が正常動作すること
+
+## 禁止事項
+- 既存のコードがある場合は破壊的変更を行ってはいけない
+- 破壊的変更を伴う場合は依頼者に確認を求める
+- Azure環境の構築コード（Bicep、ARM テンプレート、Terraform等）はユーザーから明示的な指示がない限り生成しない
+
+## 参考となるソースコード
+- 参考にすべきソースコード、類似コードのファイルパスとリンク
+- 同様の変更パターンが過去に適用された箇所
+
+## 補足・制約条件
+- 考慮すべき制約、非機能要件
+- Futures/Option並行影響の有無
+- 排他制御・権限への影響
+
+## Devinが推測した事項
+以下の項目は、調査過程で仕様が不明確であったため、Devinが独自に推測・判断した内容です。
+実装前にユーザーによる確認・判断をお願いします。
+
+| # | 推測した内容 | 推測の根拠 | 想定されるリスク | ユーザーへの確認事項 |
+|---|---|---|---|---|
+| 1 | （推測した具体的内容） | （なぜそう判断したか） | （推測が誤っていた場合の影響） | （ユーザーに確認したい質問） |
+```
+
+## Advice and Pointers
+
+- **ドメイン推論を最優先にする**: コード検索の網羅性に頼るのではなく、まず「業務上、何に影響があるはずか」をドメイン知識から推論し、その仮説を検証する形でコード調査を進めること。コード検索は仮説の検証手段であり、発見手段として単独で使うと検索スコープ外の影響を見落とす
+- FIVEシステムではModeSelect/Dataのペア構成が基本パターン。片方だけでなくペアでの影響を常に確認する
+- `BusinessCommon.cs`の変更は全モジュールに波及するため、影響度「大」として扱う
+- コード区分（LZxx）に新しい値を追加する際は、既存のif/switch/else/default文への影響を必ず確認する
+- Spring.NET DI設定ファイル（Service.xml, Controller.xml, Dao.xml）は新オブジェクト追加時に3ファイルセットで更新する
+- 帳票出力（FV5xxxx/FV6xxxx）はワークテーブル（W_*Print_*）とExcelテンプレートの両方を確認する
+- 3環境（本番FV00001/検証FV00011/本番TUD FV00021）のログイン処理は独立しているため、環境固有の変更時は全環境を確認する
+- **計算ロジックの調査では、共通部品のメソッドだけでなく、全層（Input DataService・Output DownloadService・Batch Service・SqlMap）に分散するインライン計算を必ず検索対象にすること。** 金額計算は共通関数に集約されていない場合が多く、各Serviceクラスのメソッド内にインラインで記述されている
+- **共通部品やチェックリストに列挙されたメソッド名・テーブル名は代表例に過ぎない。** 列挙されていない箇所にも影響がありうるため、必ずファイル内検索・横断grep検索を併用して、列挙外の影響箇所を発見すること
+
+## Forbidden Actions
+
+- 調査ステップを省略して修正箇所を推測だけで特定してはいけない。必ずソースコードを実際に確認する
+- 推測・仮定した内容を確定事項として記載してはいけない。必ず「Devinが推測した事項」セクションに切り出す
+- 共通部品（BusinessCommon, Constant, ComboxUtil等）の影響範囲確認を省略してはいけない
+- **Step 2（ドメイン推論）を省略してコード検索から調査を開始してはいけない。** ドメイン推論による仮説立案はコード調査の前提条件である
+- **計算ロジックの調査をInput層（DataService）のみに限定してはいけない。** Output層（DownloadService）・Batch層・SqlMap内の導出計算も必ず調査対象とすること
+- **Playbookに列挙された具体的なメソッド名・テーブル名のみを確認対象として調査を限定してはいけない。** 列挙はあくまで代表例であり、影響箇所の発見にはファイル内検索・横断grep検索を併用すること
+","published","team","org-f0aabefe9bcb4ccb994e4469608a3921","2026-03-17T07:54:05.933630Z","2026-03-23T06:13:04.485576Z","","","","",""
+"playbook-8f8b75c461e146b7b7a4b06ea3c52b61","結合テストコード実装","# 結合テストコード実装 Playbook
+
+## Overview
+
+結合テスト仕様書（`tobe-docs/test-specs/` 配下）と結合テスト規約（handbook 配下）に基づき、ASP.NET Core API の結合テストコードを実装する。テスト仕様書を正（Single Source of Truth）として実装し、本番コードの実装状態がテスト仕様書と異なる場合でも仕様書の期待結果に従ったテストコードを書く。仕様書準拠のテストが失敗する場合は本番コード側の実装不備として報告する。
+
+## What's Needed From User
+
+- **対象 API の機能 ID と機能名**（例: FV5050 Open Position Details）
+- **結合テスト仕様書のパス**（例: `tobe-docs/test-specs/IT_OpenPositionDetails_Futures.md`）
+- **対象 API のソースコードのディレクトリ**（例: `backend/futures-api/`）
+
+## Procedure
+
+### Step 1: 規約ドキュメントの確認
+
+`handbook/` 配下の最新ドキュメントを探索し、結合テスト規約（「バックエンド結合テスト規約」等のタイトル）とテスト規約（「テスト規約」等のタイトル）を見つけて精読する。フォルダ構成は変更される可能性があるため、固定パスではなく handbook 配下を探索すること。
+
+規約に記載された全てのセクション（命名規約、DB方式、WebApplicationFactoryパターン、テストデータ管理、外部リソース、禁止事項等）を把握し、以降の Step で規約に従って実装すること。
+
+### Step 2: テスト仕様書の精読とテストケース一覧の確定
+
+指定された結合テスト仕様書を精読し、以下を整理する。
+
+- **エンドポイント情報**: HTTP メソッド、パス、リクエストパラメータ、レスポンス形式
+- **テストケース一覧**: テストケース ID、テスト観点（正常系/異常系/境界値/存在チェック/データ整合性/レスポンス形式）、対応テストメソッド名
+- **テストケース詳細**: 各テストケースの前提条件、テストデータ（具体的な値）、リクエスト内容、期待結果、検証項目
+
+**テストケース一覧のローカルファイル出力**:
+
+仕様書のテストケース一覧セクションから、全テストケースのID・メソッド名・テスト観点を抽出し、ローカルファイル `/tmp/testcase_summary.md` に以下の形式で書き出すこと。このファイルは以降の Step で実装漏れチェックや突合検証に使用する。
+
+```markdown
+# テストケース一覧（仕様書準拠）
+- 総テストケース数: NN 件
+- ID範囲: IT-XXXX-001 〜 IT-XXXX-NNN
+
+| テストケースID | 対応テストメソッド名 | テスト観点 |
+|---|---|---|
+| IT-XXXX-001 | メソッド名 | 正常系/異常系等 |
+```
+
+書き出し後、仕様書のテストケース一覧と件数が一致することを確認する。
+
+**重要**:
+- テスト仕様書に記載されたテストデータの値（SystemId、PositionDate、MarketAbbr 等）は、実装時にそのまま使用すること。仕様書と異なる値を独自に設定してはならない
+- 期待結果（ステータスコード、エラーコード、レスポンス内容等）はテスト仕様書を正とする。本番コードの現在の挙動と仕様書の期待結果が異なる場合でも、仕様書の期待結果に従ってテストを実装すること
+
+### Step 3: 対象 API のソースコード調査
+
+対象 API の実装を調査し、テストに必要な情報を把握する。
+
+- **エンティティ定義**: Domain 層のエンティティクラスの全プロパティと型を確認（必須フィールド、NULL 許容、デフォルト値）
+- **DbContext**: Infrastructure 層の DbContext クラスでテーブルマッピングと制約を確認
+- **UseCase / Repository**: ビジネスロジック、SQL クエリ、JOIN 条件、WHERE 条件、ソート条件を確認
+- **Controller**: エンドポイントのルーティング、リクエスト/レスポンスの型を確認
+- **DI 構成**: `Program.cs` の DI 登録内容を確認（テスト時に差し替えが必要なサービスの特定）
+- **外部リソース**: テンプレートファイルの有無とパス解決方法を確認
+
+### Step 4: テストプロジェクトの構築
+
+結合テスト規約の命名規約セクションに従い、テストプロジェクトのディレクトリ構成と必要な NuGet パッケージをセットアップする。既にテストプロジェクトが存在する場合はそれを使用する。
+
+### Step 5: CustomWebApplicationFactory の実装
+
+結合テスト規約の「WebApplicationFactory の利用パターン」セクションのテンプレートに従い、`CustomWebApplicationFactory` を実装する。規約に記載されたテンプレートコードをベースにすること。
+
+主な構成要素:
+- Testcontainers による SQL Server コンテナの起動とスキーマ構築
+- DbContext の接続先差し替え
+- テンプレートファイルが必要な場合は `ConfigureAppConfiguration` によるパス上書き（規約の「外部リソースの扱い」セクション準拠）
+- 認証が必要な API の場合は TestAuthHandler による認証バイパス
+
+### Step 6: テストデータビルダーの作成
+
+結合テスト規約の「テストデータ管理」セクションに従い、Builder Pattern でテストデータビルダーを作成する。
+
+- デフォルト値は仕様書に記載された標準テストデータの値を使用する
+- エンティティの全必須フィールドを網羅すること（NULL 不可カラムの設定漏れは DB エラーの原因となる。Domain 層のエンティティクラスと `db-scripts/` の SQL スクリプトの両方を確認すること）
+- TestDataHelper でマスタデータの共通投入メソッドも作成する
+
+### Step 7: テストクラスの実装（段階的ビルド・テスト実行）
+
+テスト仕様書の全テストケースを実装する。結合テスト規約の規約（命名規約、テスト分離ルール、禁止事項等）を厳守すること。
+
+**早期検証**: 最初の 5〜10 件のテストケースを実装した時点で一度ビルド・テスト実行し、DB接続・テストデータ投入・リクエスト/レスポンスの基本動作が正しく機能することを確認する。問題があれば残りのテストケース実装前に修正すること。
+
+**テスト仕様書を正とした実装**:
+- メソッド名は仕様書の「対応テストメソッド名」をそのまま使用
+- テストデータは仕様書のテストケース詳細に記載された値をそのまま使用する（独自の値を設定しない）
+- 期待結果（ステータスコード、エラーコード等）は仕様書の記載に従う。本番コードの現在の挙動が仕様書と異なっていても、仕様書側に合わせてテストを実装する
+
+**アサーション**:
+- ステータスコードは仕様書の期待結果に基づき、具体的な1つの値で検証する（OR 条件での複数ステータスコード許容は禁止）
+- エラーコード・メッセージコードの検証はレスポンスボディを JSON デシリアライズして比較する
+
+**除外/選択ロジックのテスト**:
+- 「出力対象外であること」を検証するテストケースでは、除外対象データと合わせて出力対象の有効データも必ず投入する
+- 有効データが出力され、除外対象データが出力されていないことの両方を検証する
+
+**バイナリレスポンス（Excel 等）の検証**:
+- Excel ファイルを返す API の場合、レスポンスストリームを ClosedXML 等で読み込み、シート名・ヘッダ値・明細データ・セル値・並び順を仕様書の期待結果に基づいて検証する
+
+### Step 8: テスト用リソースの配置
+
+テンプレートファイル等の外部リソースが必要な場合:
+
+- テスト用リソースを `Integration/TestResources/templates/` に配置
+- `.csproj` に `CopyToOutputDirectory` 設定を追加:
+```xml
+<ItemGroup>
+  <None Include=""Integration\TestResources\**\*"">
+    <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+  </None>
+</ItemGroup>
+```
+
+### Step 9: ビルドとテスト実行
+
+```bash
+# ソリューション全体をビルド
+dotnet build backend/TradingSolution.sln
+
+# 結合テストを実行
+dotnet test backend/<api-name>/tests/<ApiName>.Tests/<ApiName>.Tests.csproj \
+  --filter ""FullyQualifiedName~Integration"" \
+  --verbosity detailed
+```
+
+ビルドエラーが出た場合はエンティティの必須フィールド漏れやNuGetパッケージの不足を確認し修正する。
+
+### Step 10: テストケース一覧との突合検証と失敗テストの報告
+
+全テストケースの実装完了後、Step 2 で作成した `/tmp/testcase_summary.md` を参照し、以下を検証する（仕様書を再度読み込む必要はない）。
+
+- `/tmp/testcase_summary.md` に記載された全テストケース ID に対応するテストメソッドが実装されていること（`grep` でテストクラス内のメソッド名一覧を取得して突合する）
+- 実装したテストメソッド名が一覧の「対応テストメソッド名」と一致すること
+- 実装したテストケース数が一覧の総テストケース数と一致すること
+
+**失敗テストの報告**:
+
+テスト実行後、仕様書に準拠して実装したテストが失敗する場合は、テストコード側を本番コードの挙動に合わせて修正してはならない。失敗の原因を調査し、以下の形式でリスト化して PR の説明に記載すること。
+
+```
+## 失敗テストの原因分析
+| テストケースID | テストメソッド名 | 期待結果（仕様書） | 実際の結果 | 失敗原因の分析 |
+|---|---|---|---|---|
+| IT-XXXX-NNN | メソッド名 | 期待される挙動 | 実際の挙動 | 原因の詳細（DB制約不整合、本番コード実装不備、仕様書の記載誤り等） |
+```
+
+### Step 11: PR 作成
+
+ブランチ命名規則に従い feature ブランチを作成し、PR を提出する。
+
+- ブランチ名: `feature/<api-name>-integration-tests`
+- コミットメッセージ: `feat : <機能名>の結合テストを実装 / 詳細：テスト仕様書 IT-XXXX に基づく結合テストコードを実装`
+- PR タイトル: `feat : <機能名> 結合テスト実装`
+- PR の説明に実装したテストケース数、Pass/Fail の内訳、および失敗テストがある場合は Step 10 の失敗テストの原因分析を記載
+
+## Specifications
+
+- 仕様書に定義された全テストケースが実装されていること
+- テストデータの値・期待結果が仕様書のテストケース詳細と完全一致すること（テスト仕様書が正）
+- 結合テスト規約に準拠した実装であること（Builder Pattern、CustomWebApplicationFactory、AAA パターン等）
+- 仕様書準拠のテストが失敗する場合は、テストコードを修正せず失敗原因を分析して報告すること
+
+## Advice and Pointers
+
+- テスト仕様書に「前提条件」として列挙されたマスタデータは全て TestDataHelper で投入する必要がある。マスタデータの投入漏れは FK 制約違反やビジネスロジックエラーの原因となる
+- 除外/選択ロジックのテスト（「出力対象外であること」系）では、除外対象データだけを投入すると 0 件になり正しい検証にならない。必ず有効データも合わせて投入し、有効データの出力確認と除外データの非出力確認の両方を行う
+- テストが失敗した場合、テストコードを本番コードの挙動に合わせて修正するのではなく、仕様書の期待結果を維持したまま失敗原因を分析して報告する
+- 仕様書のテストデータ値がDB制約（型、桁数、NOT NULL等）と合わない場合でも、まず仕様書通りに実装すること。テスト失敗時にその原因（DB制約不整合等）を特定し、失敗原因分析として報告する
+
+## Forbidden Actions
+
+- 本番コード（`src/` 配下）の変更によるテスト通過は禁止
+- テスト仕様書に定義されていないテストケースを独自に追加することは禁止（仕様書の範囲を厳守）
+- テスト失敗時に、仕様書の期待結果ではなく本番コードの現在の挙動に合わせてテストコードを修正することは禁止
+- 結合テスト規約の禁止事項セクションに記載された行為は全て禁止（規約を参照のこと）
+","published","team","org-f0aabefe9bcb4ccb994e4469608a3921","2026-03-09T14:06:43.034426Z","2026-03-10T05:05:11.194539Z","","","","",""
+"playbook-cc471c8a79aa48a4a0b1b52c66433a72","API実装PRレビュー","Playbook: API実装PRレビュー
+
+## Overview
+
+バックエンドAPI（futures-api / master-api）の実装PRに対して、仕様書との整合性・アーキテクチャ準拠・コーディング規約準拠を網羅的にチェックするレビューPlaybook。
+レビュー結果はPRコメントとして投稿する。
+
+## What's Needed From User
+
+- レビュー対象のPR番号（BSE2-E2-Devin/BSE1-E2-Devin-PoC リポジトリ）
+- 対象機能の機能ID（例: FV1010）— 詳細設計書の特定に使用。機能IDが不明な場合はPR差分から該当する仕様書を推定する
+- （任意）特に重点的に確認してほしい観点があれば指定
+
+## Procedure
+
+### 1. PRの差分を取得し、変更内容を把握する
+- `git_view_pr` でPRの説明と変更ファイル一覧を確認する
+- `git diff --merge-base` で差分の全体像を把握する
+- 変更が futures-api / master-api のどちらに属するか確認する
+- 変更されたレイヤー（Adapter / Application / Domain / Infrastructure）を特定する
+
+### 2. PR運用ルールへの準拠を確認する
+- PRの説明が日本語で記載されているか
+- PRテンプレート（【目的】【変更概要】【デプロイ影響】【実行・確認】【セキュリティ】【補足】）に沿っているか
+- 1 PR = 1 目的になっているか（API + UI同時変更の禁止）
+- 不要ファイル（bin / obj / node_modules / .vs など）が含まれていないか
+- ブランチ命名が規約（feature/fix/docs/chore）に沿っているか
+- コミットメッセージが「Type : 要約」形式で日本語記載されているか
+
+### 3. 対象機能の仕様書を特定・読み込む
+ユーザーから提供された機能IDとステップ1の差分分析結果をもとに、以下の仕様書を `asis-docs/` から読み込む。すべての仕様書はExcel/doc形式。PR差分の影響範囲に関連するシート・セクションのみを確認すればよい（全シートを通読する必要はない）。
+
+**必須で参照する仕様書：**
+- `asis-docs/【詳細設計書】FVxxxx_*.xlsx` — 画面機能仕様・処理フロー（機能IDで特定。変更されたエンドポイントに関連する処理フローのみ確認）
+- `asis-docs/【FIVE】05-04-0010_エンティティ関連表(CRUD表).xlsx` — 関連テーブルの特定（対象機能IDの行のみ確認）
+- `asis-docs/【FIVE】05-02_エンティティ定義.xlsx` — カラム名・データ型・桁数（変更されたエンティティに関連するテーブルのみ確認）
+- `asis-docs/【FIVE】02-03-0040_共通チェック処理.xlsx` — 共通バリデーション（変更された入力項目に関連するチェックのみ確認）
+- `asis-docs/【FIVE】02-03-0010_メッセージ定義表.xlsx` — エラーメッセージ（コードで使用されているメッセージIDのみ確認）
+
+**該当する場合に参照する仕様書：**
+- `asis-docs/【FIVE】03-02-*` — 帳票出力がある場合（帳票項目定義）
+- `asis-docs/【FIVE】03-01-0010_帳票(Excel)設計規約.doc` — 帳票出力がある場合
+- `asis-docs/【FIVE】01-04-0080_計算処理.xlsx` — 計算ロジックがある場合
+- `asis-docs/【FIVE】01-04-0090_時価取得方法.xlsx` — 時価を扱う場合
+
+### 4. 技術規約・アーキテクチャガイドを読み込む
+- `handbook/DEVELOPMENT_GUIDE.md`（技術規約）
+- `handbook/ARCHITECTURE_GUIDE.md`（アーキテクチャ構成）
+- `handbook/PROJECT_OVERVIEW.md`（ビジネスルール）
+
+### 5. DBスキーマを確認する
+- `tobe-docs/internal-design/db/futures/schema.sql` または `master/schema.sql` を確認する
+- schema.sqlが空または未整備の場合は、`asis-docs/【FIVE】05-02_エンティティ定義.xlsx` のカラム定義とコード上のEF Coreマッピングを直接突き合わせる
+
+### 6. 仕様整合性チェックを実施する
+差分コードを仕様書と突き合わせ、以下を検証する。PRの種別（新規機能 / バグ修正 / リファクタリング）に応じて重点を調整する：
+- **新規機能**: 仕様書の処理フロー・入出力項目・バリデーションを網羅的に確認
+- **バグ修正**: 修正対象の仕様要件を特定し、修正が仕様に合致しているかを確認。修正範囲が適切か（スコープクリープがないか）も確認
+- **リファクタリング**: 公開API/DTOの契約が変更されていないことを確認。仕様整合性チェックは軽量でよいが、アーキテクチャ・規約チェックは重点的に実施
+
+**(a) 処理フロー整合性**
+- 詳細設計書の処理フローどおりにUseCaseが実装されているか
+- 画面機能仕様に定義されたAPI入出力項目がDTOに過不足なく含まれているか
+
+**(b) エンティティ・テーブル整合性**
+- エンティティ定義（05-02）のカラム名・データ型・桁数がDomainエンティティおよびEF Coreマッピングと一致しているか
+- CRUD表（05-04）に定義されたテーブルへのアクセスパターン（C/R/U/D）がRepository実装と一致しているか
+
+**(c) バリデーション整合性**
+- 共通チェック処理（02-03-0040）に定義された入力チェックが漏れなく実装されているか
+- エラーメッセージがメッセージ定義表（02-03-0010）と一致しているか
+
+**(d) 計算ロジック整合性**（該当する場合）
+- 計算処理（01-04-0080）に定義された計算式が正しく実装されているか
+- 時価取得方法（01-04-0090）に従った処理になっているか
+
+**(e) 帳票整合性**（該当する場合）
+- 帳票項目定義（03-02-*）のレイアウト・項目がコードと一致しているか
+- 帳票設計規約（03-01-0010）に準拠しているか
+
+### 7. アーキテクチャ準拠チェックを実施する
+ARCHITECTURE_GUIDE.md に基づき、以下を検証する：
+
+**(a) レイヤー責務の遵守**
+- Adapter層（Controller）: DTO変換とUseCase呼び出しのみ。業務ロジックが含まれていないこと
+- Application層（UseCase）: ユースケース単位の処理。SQLや外部API詳細に依存していないこと
+- Domain層: 業務ロジックのみ。永続化処理や外部技術への依存がないこと
+- Infrastructure層（Repository）: DB/外部APIアクセスのみ。業務ロジックが含まれていないこと
+
+**(b) 依存関係**
+- 内側→外側への依存がないこと（Domain層がInfrastructure層を参照していないこと）
+- Repository InterfaceがApplication層またはDomain層に定義され、実装がInfrastructure層にあること
+
+**(c) DDD準拠**
+- Entity / Value Object / Domain Serviceが適切に使い分けられているか
+- DTOとEntityが混用されていないか
+- SharedKernel（ValueObject, Moneyなど）が適切に利用されているか
+
+**(d) DI登録**
+- 新規追加したUseCase、Repository、Domain Serviceが正しくDIコンテナに登録されているか
+
+### 8. コーディング規約チェックを実施する
+DEVELOPMENT_GUIDE.md に基づき、以下を検証する：
+
+**(a) 共通規約**
+- Magic Numberが使用されていないか（定数に抽出されているか）
+- 外部ライブラリが追加されていないか
+- 既存コードの構造を不必要に変更していないか
+
+**(b) C#規約**
+- 命名規則: PascalCase（クラス・メソッド・publicプロパティ）、camelCase（ローカル変数・privateフィールド）
+- 非同期処理: async/awaitを使用し、`.Result` / `.Wait()` / `.GetAwaiter().GetResult()` が使われていないこと
+- DTO/Entity: API入出力に専用DTOが使われ、Domain Entityが外部公開されていないこと
+- LINQ/EF Core: `.ToList()` の過度な使用、N+1問題がないこと
+
+**(c) セキュリティ**
+- SQLインジェクション対策（パラメータ化クエリ）がされているか
+- 機密情報がハードコードされていないか
+
+**(d) ログ**
+- LogLevelが適切か
+- 「操作内容・対象・結果」が含まれているか
+- 個人情報・機微情報がログに含まれていないか
+- 例外ログに型・メッセージ・スタックトレースが含まれ、ユーザーには返していないか
+
+**(e) ドキュメント**
+- publicメソッドにXMLコメント（`<summary>` / `<param>` / `<returns>`）があるか
+
+### 9. テスト観点チェックを実施する
+- 対応するテストコード（`tests/` 配下）が存在するか
+- テストメソッド名が `メソッド名_条件_期待結果` の形式か
+- 正常系・異常系・境界値のテストが含まれているか
+- 1テストメソッド = 1シナリオになっているか
+- Moqで外部依存がモックされているか
+
+### 10. レビュー結果をPRコメントとして投稿する
+以下の構成でレビュー結果をまとめ、PRコメントとして投稿する。具体的なコード行に対する指摘はPRのインラインコメントとして個別に投稿する。
+
+```
+## レビュー結果
+
+### PR運用
+- [ ] PR説明・テンプレート準拠
+- [ ] ブランチ・コミット規約
+
+### 仕様整合性
+- [ ] 処理フロー整合性
+- [ ] エンティティ・テーブル整合性
+- [ ] バリデーション整合性
+- [ ] 計算ロジック整合性（該当/非該当）
+- [ ] 帳票整合性（該当/非該当）
+
+### アーキテクチャ準拠
+- [ ] レイヤー責務
+- [ ] 依存関係
+- [ ] DDD準拠
+- [ ] DI登録
+
+### コーディング規約
+- [ ] 共通規約
+- [ ] C#規約
+- [ ] セキュリティ
+- [ ] ログ
+- [ ] ドキュメント
+
+### テスト
+- [ ] テスト有無・品質
+
+### 総合判定
+**Approve / Request Changes**
+（判定理由と主要な指摘事項のサマリ）
+```
+
+各チェック項目の右に結果（問題なし / 指摘あり）と具体的な内容を記載する。指摘がある場合は参照した仕様書の箇所とコードの該当行を明記する。
+
+## Specifications
+
+- レビュー結果はPRコメントとして投稿すること
+- 仕様書に定義された項目名・データ型・桁数との不一致は必ず指摘すること
+- アーキテクチャ違反（レイヤー責務逸脱、依存関係逆転）は必ず指摘すること
+- 指摘には該当するコード箇所と参照した仕様書の具体的な箇所を明記すること
+- 問題がない観点についても「確認済み・問題なし」と明記すること
+
+## Advice and Pointers
+
+- 仕様書はExcel/doc形式のため、読み込みに時間がかかる。ステップ1のPR差分分析で影響範囲を特定し、各仕様書の関連シート・行のみを確認する
+- エンティティ定義のカラム名は日本語の場合があるため、コード上の英語名との対応関係に注意する
+- CRUD表の「対象機能」列から、このPRで追加・変更されるべきテーブル操作を特定できる
+- 機能IDが提供されない場合は、PR差分のController名やエンドポイント名から `asis-docs/【詳細設計書】` 内の該当ファイルを推定する
+
+## Forbidden Actions
+
+- 仕様書を読まずにコードだけで判断しない
+- 仕様書に記載のない独自の要件を追加で求めない
+- レビュー指摘なくApproveしない（問題がない場合も各観点の確認結果を明記する）
+","published","team","org-f0aabefe9bcb4ccb994e4469608a3921","2026-02-25T10:30:29.759895Z","2026-02-25T10:30:29.759895Z","","","","",""
+"playbook-f407d2cda5914aeb8735ee2050f15e8b","UT実装 Playbook","# テスト仕様書に基づく単体テスト実装 Playbook
+
+## Overview
+
+テスト仕様書のPR（またはブランチ）とテスト規約（TEST_STANDARD.md）を入力として、単体テストコードを実装しPRを作成する。テスト仕様書に定義された全テストケースを忠実に実装し、テスト規約に準拠したテストコードを生成することが目的である。
+
+## What's Needed From User
+
+- **テスト仕様書のブランチ名またはPR URL**: テスト仕様書が含まれるブランチまたはPR（例: `docs/fv5050-test-spec-xxxxx`）
+- **テスト規約ファイル**: TEST_STANDARD.md（添付ファイルまたはリポジトリ内パス）
+- **対象リポジトリ**: テスト対象のリポジトリ名
+
+## Procedure
+
+### フェーズ1: インプットの読み込みと理解
+
+1. **テスト規約（TEST_STANDARD.md）を全文読み込む**
+   - 命名規約、AAAパターン、禁止事項など、テスト実装に関わるルールを把握する
+   - 特に「単体テスト規約」セクション（バックエンドの場合は §4.1、フロントエンドの場合は §4.2）を重点的に確認する
+
+2. **プロジェクト規約を読み込む**
+   - handbook/DEVELOPMENT_GUIDE.md: コーディングスタイル、使用ライブラリなどプロジェクト固有のルールを確認する
+   - handbook/ARCHITECTURE_GUIDE.md: アーキテクチャ構成（Domain/Application/Adapter/Infrastructure層）と各層の責務を把握する
+   - handbook/PROJECT_OVERVIEW.md: ビジネスルールを確認する
+
+3. **テスト仕様書ブランチの差分を確認し、テストケース対照表を作成する**
+   - `git diff origin/develop...origin/<テスト仕様書ブランチ>` でテスト仕様書ファイルの一覧を取得する
+   - 各テスト仕様書ファイルを読み込む。ファイルが長い場合はoffset/limitでページングし、**必ず最終行まで到達する**こと。最後のテストケース番号を確認して読み残しがないことを保証する
+   - 各テスト仕様書から**テストケース対照表**を作成する。テストクラスごとにケース番号・メソッド名を一覧化し、合計件数を記録する（例: NumberingServiceTests #1〜#31 = 31件）。この対照表はフェーズ2の網羅性検証で使用する
+
+4. **テスト対象の実装コードを読み込む**
+   - テスト仕様書が対象とするクラス・メソッドのソースコードを読み込む
+   - コンストラクタ引数、依存するインターフェース、メソッドシグネチャ、例外の種類とメッセージ文字列を正確に把握する
+   - 既存のテストファイルがあれば確認し、規約に合致しないものは後で置き換える対象として記録する
+
+### フェーズ2: テスト実装
+
+5. **作業ブランチを作成する**
+   - テスト仕様書ブランチをベースに `chore/unit-test-<機能名>` ブランチを作成する
+   - ブランチ命名はknowledgeのGitHubブランチ運用ルールに従う
+
+6. **テストプロジェクトの準備**
+   - テスト規約 §4.1.1 のプロジェクト構成に従い、必要なテストプロジェクトとディレクトリを作成する
+   - 既存のテストプロジェクトがある場合はそれを利用する
+   - 必要なNuGetパッケージ（xUnit, Moq等）が含まれていることを確認する
+
+7. **テストクラスごとにテストコードを実装する**
+   - テスト仕様書のテストケース一覧に沿って、**1クラスずつ**実装する。複数クラスを一度に書かない
+   - 以下のルールを厳守する:
+     - **テストメソッド名はテスト仕様書に定義された名前をそのまま使用する**。実装の動作に合わせた独自のリネームは禁止
+     - 各テストメソッドに**XMLドキュメントコメント**を付与し、テストケース番号と概要説明を記載する。例:
+       ```csharp
+       /// <summary>
+       /// #1: 有効な入力でトレードが正常に作成されること
+       /// </summary>
+       [Fact]
+       public void Create_ValidInput_ReturnsTradeWithId()
+       ```
+     - **AAAパターン**（Arrange→Act→Assert）で構成し、各セクションに日本語コメントを記述する。Arrange・Assertには準備内容や検証内容の説明コメントも追加する。例:
+       ```csharp
+       // Arrange: 有効な取引データを準備
+       var trade = new Trade(...);
+       // モックリポジトリが正常にIDを返すよう設定
+       _mockRepo.Setup(r => r.Save(It.IsAny<Trade>())).Returns(1);
+
+       // Act
+       var result = _sut.Create(trade);
+
+       // Assert: 返却されたトレードにIDが設定されていること
+       Assert.Equal(1, result.Id);
+       ```
+     - **例外をアサートする場合は、例外型だけでなくテスト仕様書に記載されたメッセージ文字列も `Assert.Contains` 等で検証する**
+     - 1テスト = 1シナリオを守る
+     - テスト間で状態を共有しない
+   - Domain層テスト: リポジトリなどの外部依存はMoqでモック化する
+   - Application層テスト: UseCase の全依存（リポジトリ、ドメインサービス等）をMoqでモック化する
+
+8. **テストケースの網羅性を機械的に検証する**
+   - 各テストクラスの実装完了後、実装したテストファイルから `[Fact]` / `[Theory]` のメソッド名一覧を `rg` で抽出する
+   - 抽出したメソッド名一覧を手順3で作成した対照表と突合し、以下を確認する:
+     - 件数が一致すること
+     - 全メソッド名が仕様書の定義と一致すること（リネームがないこと）
+     - 欠番がないこと
+   - 不足や不一致がある場合は修正・追加してから次に進む
+
+### フェーズ3: 検証とPR作成
+
+9. **ビルドとテスト実行**
+   - `dotnet build` でビルドエラーがないことを確認する
+   - `dotnet test` で全テストが合格することを確認する
+   - テストが失敗した場合は、**テスト側の修正を優先**する（本番コードは変更しない）
+
+10. **テスト規約準拠の最終チェック**
+    - テストクラス名が `{SUTクラス名}Tests` になっていること
+    - テストメソッド名が `{メソッド名}_{条件}_{期待結果}` 形式であること
+    - 禁止事項（§11）に違反していないこと（アサーションなし、Thread.Sleep、テスト間データ共有など）
+
+11. **コミットとPR作成**
+    - コミットメッセージはknowledgeのGitHubコミットルールに従う（例: `chore : 単体テスト実装（クラス名, ...）`）
+    - コミットメッセージ内のテスト件数は `dotnet test` の実行結果と一致させる
+    - PRテンプレートに従いPRを作成する。PR説明文は日本語で記載する。ベースブランチはdevelopとする
+
+## Specifications
+
+- テスト仕様書に定義された全テストケースが実装されていること
+- テスト規約（TEST_STANDARD.md）の全ルールに準拠していること
+- テストメソッド名がテスト仕様書の定義と完全に一致していること
+- 全テストが `dotnet test` で合格すること
+- 例外テストでは例外型とメッセージ文字列の両方を検証していること
+- 本番コードに変更を加えていないこと
+- 各テストメソッドにXMLドキュメントコメント（テストケース番号と概要説明）が付与されていること
+- Arrange・Assertセクションに準備内容・検証内容の説明コメントが記述されていること
+
+## Advice and Pointers
+
+- テスト仕様書ファイルが長い場合（数百行以上）でも、必ずページングして最終行まで読み込むこと。部分的な読み込みはテストケースの見落としにつながる（過去事例: 373行の仕様書で隣接する2件のテストケースが脱落した）
+- テストケース番号が連番であることを利用して、実装後に欠番がないか機械的にチェックすると漏れを防げる
+- 例外テストのパターンが途中で変わるケース（例: InvalidOperationException から ArgumentException への切り替わり）では、各テストケースの仕様書記載を個別に確認すること。パターンのコピー&修正時にメッセージ検証の脱落が起きやすい（過去事例: 他のテストは例外メッセージを検証していたが、例外型が異なる1件だけメッセージ検証が抜けた）
+- テストメソッドの命名は仕様書を正とする。テストの検証内容（Assert）は実装コードの実際の動作に合わせて書くが、メソッド名だけは仕様書の定義を絶対に変更しない
+
+## Forbidden Actions
+
+- テストメソッド名をテスト仕様書の定義から独自にリネームすること
+- テスト仕様書に定義されたテストケースを実装せずにスキップすること
+- テストを通すために本番コード（src配下）を変更すること
+- 例外テストで例外型のみ検証し、仕様書に記載されたメッセージ文字列の検証を省略すること
+- コミットメッセージに実態と異なるテスト件数を記載すること
+","published","team","org-f0aabefe9bcb4ccb994e4469608a3921","2026-03-03T05:51:07.974510Z","2026-05-11T02:08:12.716932Z","","","","",""
+"playbook-f4c40157b75340c2be5bc3acc2039174","テスト規約に基づく単体テスト実装 Playbook","## 手順
+
+1. `BSE2-E2-Devin/BSE1-E2-Devin-PoC` リポジトリをクローンまたは最新化し、**develop** ブランチにチェックアウトする
+2. `playbook/unittest-playbook.md` を **全文読み込み**、記載された全Phaseを順番に実行する
+3. Playbook内で参照されている `handbook/` 配下のドキュメントも、Playbookの指示するタイミングで読み込むこと
+4. Playbook内の規約記載と handbook の規約記載が矛盾する場合は、**handbookを正**とする
+
+※ handbook（技術規約・アーキテクチャ・ビジネスルール）の参照手順はPlaybook内のPhaseに含まれているため、Playbookの指示に従うこと。","published","team","org-f0aabefe9bcb4ccb994e4469608a3921","2026-05-08T08:08:44.947142Z","2026-05-12T06:01:54.671119Z","","","","","""!ut_playbook_"""
+"playbook-9bcc633de4594ef4908432a691821897","既存コードベースのリバースエンジニアリングと仕様書作成","# Playbook: 既存コードベースのリバースエンジニアリングと仕様書作成
+
+## 概要
+
+このplaybookは、設計書が無い、または古くなっている既存コードベースを調査し、システム刷新や保守のために必要な仕様書を作成するための手順を提供します。エンタープライズシステム（Spring Boot、React、PostgreSQLなど）を対象とし、アーキテクチャ図、ER図、API仕様書、システム概要書などの包括的なドキュメントを生成します。
+
+## ユーザーから必要な情報
+
+1. **対象コードベースの場所**
+   - リポジトリのパス、またはGitリポジトリのURL
+   - 調査対象のブランチ名（デフォルト: main/master）
+
+2. **技術スタックの概要**（不明な場合は調査フェーズで特定）
+   - バックエンド技術（例: Spring Boot、Node.js、Django）
+   - フロントエンド技術（例: React、Vue、Angular）
+   - データベース（例: PostgreSQL、MySQL、Oracle）
+   - インフラ（例: AWS、Azure、オンプレミス）
+
+3. **調査の焦点**
+   - 全体像の把握が目的か、特定機能の詳細仕様化が目的か、または両方か
+   - 特に重要な機能やモジュール（ある場合）
+
+4. **成果物の優先度**
+   - MUST成果物: アーキテクチャ図、ER図、API一覧、システム概要書など
+   - SHOULD成果物: トレーシング図、廃止候補機能一覧など
+   - どの成果物を優先するか
+
+5. **アクセス情報**（必要に応じて）
+   - データベース接続情報（ER図生成のため）
+   - 実行環境へのアクセス（動的解析のため）
+   - 外部システム連携の情報
+
+## 手順
+
+**注記: マルチサービス/マルチリポジトリの場合**
+- 複数のサービスやリポジトリで構成されるシステムの場合、各サービスごとにフェーズ2〜5を繰り返し実行してください
+- 各サービスの調査が完了したら、トップレベルのアーキテクチャ図、サービス間依存関係図、共通の関心事（認証、ログ、監視など）を集約してください
+- 各サービスの成果物は`docs/reverse_engineering/services/<service_name>/`に配置し、集約した成果物は`docs/reverse_engineering/`直下に配置してください
+
+### フェーズ1: 初期調査とセットアップ（全体像の把握）
+
+1. **コードベースの構造を把握する**
+   - リポジトリをクローンまたは指定されたパスに移動
+   - ディレクトリ構造を確認し、主要なモジュール/パッケージを特定
+   - README、docs、設計書などの既存ドキュメントを確認
+   - `.gitignore`、ビルドファイル（`pom.xml`、`package.json`、`build.gradle`など）を確認
+
+2. **技術スタックを特定する**
+   - バックエンド: フレームワーク、言語バージョン、主要ライブラリ
+   - フロントエンド: フレームワーク、ビルドツール、UIライブラリ
+   - データベース: RDBMS、NoSQL、ORMフレームワーク
+   - インフラ: クラウドプロバイダー、コンテナ化、CI/CDツール
+   - 外部連携: API、メッセージキュー、ファイルストレージ
+   - 技術スタック詳細を`technical_stack.md`に記録
+
+3. **設定と実行環境の棚卸し（Config Inventory）を作成する**
+   - アプリケーション設定: `application.yml`、`application.properties`、プロファイル、環境変数
+   - ビルド設定: `pom.xml`、`build.gradle`、`package.json`、`vite.config.ts`
+   - Webサーバー設定: Apache `httpd.conf`、Nginx設定、ProxyPass/Rewrite設定
+   - コンテナ設定: `Dockerfile`、`docker-compose.yml`、ECSタスク定義
+   - インフラ設定: CloudFormation、Terraform、AWS CDK（IaCがある場合）
+   - 認証設定: LDAP設定、SAML/SSO設定、Spring Security設定
+   - フロントエンド設定: React Router設定、ビルド設定、環境変数
+   - **Apache固有**: ProxyPass/ProxyPassReverse、RewriteRule、認証モジュール（LDAP/SAML）の設定を抽出
+   - **具体的なコマンド例**:
+     - `find . -name ""application*.yml"" -o -name ""application*.properties""`
+     - `find . -name ""httpd.conf"" -o -name ""nginx.conf""`
+     - `find . -name ""Dockerfile"" -o -name ""docker-compose.yml""`
+     - `grep -E ""ProxyPass|ProxyPassReverse|RewriteRule|AuthType|AuthLDAPURL|Mellon"" httpd.conf`（Apache設定の抽出）
+     - `find /etc/httpd -name ""*.conf"" -exec grep -H -E ""ProxyPass|RewriteRule|AuthType|Mellon"" {} \;`（conf.d/やvhosts/配下も含む）
+   - HKK例: `/hkk-online → 3000`、`/renkei → 5000`のマッピングを現行設定で検証
+   - `config_inventory.md`として保存（MUST成果物）
+
+4. **実行時スナップショットを取得する（可能な場合）**
+   - アクセスログ、アプリケーションログを確認し、実際に使用されているエンドポイントを特定
+   - CloudWatch Logs、Kibana、Splunkなどのログ集約ツールを活用
+   - 頻繁にアクセスされるAPI、画面を特定し、優先的に調査する対象を決定
+   - **オフライン代替**: ログにアクセスできない場合、コントローラーのアノテーションから全エンドポイントを抽出
+   - **具体的なコマンド例**:
+     - `grep -E ""GET|POST|PUT|DELETE"" access.log | awk '{print $7}' | sort | uniq -c | sort -rn | head -20`
+   - 実利用ルートの上位を`runtime_snapshot.md`に記録
+
+5. **エントリーポイントを特定する**
+   - Webアプリケーション: コントローラー、ルーティング定義
+   - APIサーバー: エンドポイント定義、OpenAPI/Swagger設定
+   - バッチ処理: ジョブ定義、スケジューラー設定、cron設定、Spring Batch設定
+   - イベント駆動: メッセージリスナー、イベントハンドラー
+   - **Spring Boot固有**: `@RestController`、`@RequestMapping`、`@Scheduled`アノテーションを検索
+   - **React固有**: React Router定義（`<Route>`コンポーネント、`createBrowserRouter`、`useRoutes`）を抽出
+   - **具体的なコマンド例**:
+     - `grep -r ""@RestController"" --include=""*.java""`
+     - `grep -r ""@Scheduled"" --include=""*.java""`
+     - `grep -r -E ""<Route|createBrowserRouter|useRoutes|<Routes"" --include=""*.tsx"" --include=""*.jsx""`
+   - エントリーポイント一覧を`entry_points.md`に記録
+
+6. **依存関係を可視化する**
+   - パッケージ/モジュール構成を確認
+   - レイヤー間の依存関係を特定（Controller → Service → Repository など）
+   - 循環依存の有無を確認
+   - 共通ライブラリ、ユーティリティクラスを特定
+   - **具体的なコマンド例**:
+     - `mvn dependency:tree > dependencies.txt`（Maven）
+     - `gradle dependencies > dependencies.txt`（Gradle）
+     - `npm list --all > dependencies.txt`（npm）
+     - `jdeps -R -summary target/classes`（Java循環依存チェック）
+
+### フェーズ2: アーキテクチャの解析と文書化
+
+7. **システム構成図を作成する**
+   - コンポーネント構成: Webサーバー、アプリケーションサーバー、データベース、キャッシュ、外部システム
+   - デプロイメント構成: コンテナ、サーバー、ロードバランサー、ネットワーク構成
+   - インフラ構成: クラウドリソース（EC2、RDS、S3など）、オンプレミスサーバー
+   - Mermaid、PlantUML、またはdraw.ioを使用して図を作成
+   - `architecture_system.md`または`architecture_system.png`として保存
+
+8. **AWSインフラの詳細を調査する**（AWS環境の場合）
+   - ECS/Fargate: サービス、タスク定義（コンテナ、環境変数、ポート、リソース）
+   - ALB: リスナー、ルール、ターゲットグループ
+   - RDS: インスタンス、パラメータグループ、セキュリティグループ
+   - S3: バケット、用途（ファイルストレージ、ログ、バックアップ）
+   - Step Functions: ステートマシン、バッチオーケストレーション
+   - **具体的なコマンド例**:
+     - `aws ecs describe-services --cluster <cluster-name>`
+     - `aws ecs describe-task-definition --task-definition <task-def>`
+     - `aws elbv2 describe-listeners --load-balancer-arn <alb-arn>`
+     - `aws rds describe-db-instances`
+   - **オフライン代替**: IaCリポジトリ（CloudFormation、Terraform、CDK）からリソース定義を解析
+   - `architecture_aws_infrastructure.md`として保存
+
+9. **モジュール構成図を作成する**
+   - パッケージ/モジュールの階層構造
+   - 主要クラス/コンポーネントの責務
+   - レイヤーアーキテクチャ（プレゼンテーション層、ビジネスロジック層、データアクセス層）
+   - Mermaid、PlantUMLを使用して図を作成
+   - `architecture_module.md`または`architecture_module.png`として保存
+
+10. **依存関係図を作成する**
+    - モジュール間の依存関係
+    - 外部ライブラリへの依存
+    - 循環依存の箇所（あれば警告として記載）
+    - `architecture_dependencies.md`として保存
+
+### フェーズ3: データモデルの解析と文書化
+
+11. **データベーススキーマを調査する**
+    - データベース接続情報が提供されている場合、直接接続してスキーマを取得
+    - 接続情報がない場合、コードからエンティティ定義、マイグレーションファイル、DDLスクリプトを確認
+    - テーブル一覧、カラム定義、制約（主キー、外部キー、ユニーク制約）を抽出
+
+12. **ER図を生成する**
+    - データベースツール（DBeaver、IntelliJ IDEA、SchemaSpy）を使用してER図を生成
+    - または、エンティティ定義からMermaid ERDを作成
+    - テーブル間のリレーション（1対1、1対多、多対多）を明示
+    - `data_model_erd.md`または`data_model_erd.png`として保存
+
+13. **テーブル定義書を作成する**
+    - 各テーブルについて: テーブル名、物理名、論理名（コメントから推測）
+    - 各カラムについて: カラム名、型、NULL可否、デフォルト値、説明
+    - 制約: 主キー、外部キー、ユニーク制約、チェック制約
+    - インデックス情報
+    - Markdown形式で`data_model_tables.md`として保存
+
+14. **エンティティ対応表を作成する**
+    - Javaエンティティクラス（JPA/MyBatis）とDBテーブルの対応
+    - DTOクラスとエンティティの対応
+    - **MyBatis固有**: `@Mapper`インターフェースとXMLマッパーファイルの対応を記録
+    - **具体的なコマンド例**:
+      - `find . -name ""*Mapper.java"" -o -name ""*Mapper.xml""`
+      - `grep -r ""@Mapper"" --include=""*.java""`
+      - `grep -r -E ""<select id=|<insert id=|<update id=|<delete id="" --include=""*.xml""`（XML statement id抽出）
+    - 動的SQL（`<if>`、`<foreach>`、`<choose>`）の使用箇所を特定し、注意が必要な箇所として記録
+    - `data_model_entity_mapping.md`として保存
+
+### フェーズ4: コードロジックの静的解析
+
+15. **パッケージ構成一覧を作成する**
+    - 主要パッケージ/モジュールの一覧と責務
+    - 各パッケージのクラス数、行数
+    - `code_package_structure.md`として保存
+
+16. **主要呼び出し階層を解析する**
+    - Controller → Service → Repository の呼び出しフロー
+    - 主要なビジネスロジックの処理フロー
+    - 静的解析ツール（IntelliJ IDEA、SonarQube、Understand）を活用
+    - 主要な処理について、シーケンス図またはコールグラフを作成
+    - `code_call_hierarchy.md`として保存
+
+17. **共通処理一覧を作成する**
+    - 認証・認可: Spring Security設定、カスタム認証ロジック、LDAP/SAML連携
+    - 例外ハンドリング: グローバル例外ハンドラー、カスタム例外クラス
+    - バリデーション: Bean Validation、カスタムバリデーター
+    - トランザクション管理: @Transactional設定、トランザクション境界
+    - ロギング: ログ設定、ログ出力箇所
+    - キャッシング: キャッシュ戦略、キャッシュ設定
+    - `code_common_logic.md`として保存
+
+18. **セキュリティ概要を作成する**
+    - 認証フロー: LDAP、SAML/SSO、カスタム認証の実装箇所
+    - 認可フロー: ロール、権限の定義箇所、`@PreAuthorize`の使用パターン
+    - データ分類: PII（個人情報）を含むテーブル/カラムの特定
+    - セキュリティ実装箇所: フィルター、インターセプター、アノテーションでの実装
+    - **具体的なコマンド例**:
+      - `grep -r ""AuthenticationProvider\|UserDetailsService"" --include=""*.java""`
+      - `grep -r ""@PreAuthorize\|@Secured\|@RolesAllowed"" --include=""*.java""`
+      - `grep -r ""password\|email\|phone\|address"" --include=""*.sql"" --include=""*.xml""`（PII候補の検出）
+    - `security/security_overview.md`として保存
+
+### フェーズ5: 実行時挙動の動的解析
+
+19. **Spring Actuatorを確認する**（有効化されている場合）
+    - Spring Actuatorが有効化されている場合、エンドポイント情報を取得
+    - **注意**: Actuatorはデフォルトで全エンドポイントが公開されないため、`management.endpoints.web.exposure.include`設定を確認
+    - **具体的なコマンド例**:
+      - `curl http://localhost:8080/actuator/health`（ヘルスチェック）
+      - `curl http://localhost:8080/actuator/mappings > actuator_mappings.json`（全エンドポイント一覧）
+      - `curl http://localhost:8080/actuator/env`（環境変数と設定）
+    - **オフライン代替**: Actuatorが無効化されている場合、コントローラーのアノテーションから手動で抽出
+    - Actuatorから取得した情報を`runtime/actuator_info.md`として保存
+
+20. **API一覧を作成する**
+    - REST API: HTTPメソッド、URI、リクエストパラメータ、リクエストボディ、レスポンス形式
+    - コントローラークラスから`@RequestMapping`、`@GetMapping`などのアノテーションを抽出
+    - OpenAPI/Swagger定義がある場合は活用
+    - 認証・認可要件（必要な権限、ロール、`@PreAuthorize`アノテーション）
+    - **Spring Boot固有**: springdoc-openapiが導入されている場合、`/v3/api-docs`エンドポイントからOpenAPI仕様を取得
+    - **具体的なコマンド例**:
+      - `curl http://localhost:8080/v3/api-docs > api_spec.json`（springdoc-openapi使用時）
+      - `grep -r ""@GetMapping\|@PostMapping\|@PutMapping\|@DeleteMapping"" --include=""*.java""`
+      - `grep -r ""@PreAuthorize"" --include=""*.java""`（認可要件の抽出）
+    - **オフライン代替**: OpenAPIが利用できない場合、コントローラーのアノテーションを手動で解析してMarkdown表形式で記録
+    - Markdown形式で`api_list.md`として保存
+    - 可能であれば、OpenAPI（YAML/JSON）形式でも出力
+
+21. **バッチ一覧を作成する**
+    - バッチジョブ名、実行スケジュール（cron式）
+    - 入力（ファイル、データベース、外部API）
+    - 出力（ファイル、データベース、外部API）
+    - 処理概要、実行時間の目安
+    - `batch_list.md`として保存
+
+22. **外部連携一覧を作成する**
+    - 外部API呼び出し: エンドポイント、認証方式、データ形式
+    - ファイル連携: S3、FTP、共有ストレージ
+    - メール送信: SMTPサーバー、送信条件
+    - メッセージキュー: Kafka、RabbitMQ、SQS
+    - `external_integration_list.md`として保存
+
+### フェーズ6: ドキュメント作成
+
+23. **システム概要書を作成する**
+    - システムの目的、ビジネス要件
+    - 主要機能の概要
+    - 技術スタック（フェーズ1で作成した`technical_stack.md`を統合）
+    - システム構成（フェーズ2で作成した図を参照）
+    - ユーザー種別、権限モデル
+    - `system_overview.md`として保存
+
+24. **機能一覧を作成する**
+    - 画面一覧: 画面名、URL、主要機能、アクセス権限
+    - API一覧（フェーズ5で作成した`api_list.md`を参照）
+    - バッチ一覧（フェーズ5で作成した`batch_list.md`を参照）
+    - `feature_list.md`として保存
+
+25. **主要業務フローを作成する**
+    - 重要な業務プロセスについて、シーケンス図またはフローチャートを作成
+    - ユーザー操作 → システム処理 → データ更新 → 外部連携の流れ
+    - Mermaid、PlantUMLを使用
+    - `business_flow_*.md`として保存（複数の業務フローがある場合）
+
+26. **現行課題一覧を作成する**
+    - 設計上の問題: 循環依存、レイヤー違反、責務の不明確さ
+    - コード品質の問題: 重複コード、複雑度の高いメソッド、テストカバレッジ
+    - データベースの問題: インデックス不足、N+1問題、デッドロックリスク
+    - セキュリティの問題: 脆弱性、認証・認可の不備
+    - パフォーマンスの問題: 遅いクエリ、メモリリーク
+    - 静的解析ツール（SonarQube、SpotBugs、Checkstyle）を活用
+    - `current_issues.md`として保存
+
+### フェーズ7: SHOULD成果物の作成（時間とリソースが許す場合）
+
+27. **アプリ起動シーケンス図を作成する**（SHOULD）
+    - アプリケーション起動時の初期化処理
+    - Bean生成、依存性注入、設定読み込み
+    - `architecture_startup_sequence.md`として保存
+
+28. **業務的に重要なマスタデータのサンプルを抽出する**（SHOULD）
+    - 権限マスタ、ユーザーマスタ、設定マスタなど
+    - データベースから実際のサンプルデータを抽出（個人情報は除外）
+    - `data_model_master_samples.md`として保存
+
+29. **カラムに隠れた業務ルールを注釈する**（SHOULD）
+    - レガシーDBで列名が不明瞭な場合、コードから業務ルールを推測
+    - ステータスコード、フラグの意味を解明
+    - `data_model_business_rules.md`として保存
+
+30. **Util/Baseクラスの責務を整理する**（SHOULD）
+    - 共通ユーティリティクラスの一覧と責務
+    - 基底クラスの役割と継承関係
+    - `code_util_base_classes.md`として保存
+
+31. **ビジネスロジック分散箇所を棚卸しする**（SHOULD）
+    - ビジネスロジックがController、Service、Repository、Utilなどに分散している箇所を特定
+    - 本来Serviceに集約すべきロジックの抽出
+    - `code_business_logic_distribution.md`として保存
+
+32. **アクセスログ分析による実利用ルートを特定する**（SHOULD）
+    - アクセスログが利用可能な場合、実際に使用されているAPIエンドポイントを分析
+    - 使用頻度の高い機能、使用されていない機能を特定
+    - `usage_analysis.md`として保存
+
+33. **画面遷移図を作成する**（SHOULD）
+    - Webアプリケーションの画面遷移フロー
+    - ユーザー操作による画面遷移
+    - **React固有**: React Router定義から画面遷移を抽出し、条件付きレンダリングやRoute Guardも考慮
+    - **具体的なコマンド例**:
+      - `grep -r ""useNavigate\|Navigate\|Link"" --include=""*.tsx"" --include=""*.jsx""`
+      - `grep -r ""ProtectedRoute\|AuthGuard"" --include=""*.tsx"" --include=""*.jsx""`
+    - 実利用ログがある場合、実際の画面遷移パターンで補強
+    - Mermaid、PlantUMLを使用
+    - `screen_transition.md`として保存
+
+34. **React固有の分析を行う**（SHOULD）
+    - 主要画面コンポーネントの一覧と責務
+    - 状態管理の方式（Redux、Zustand、Context API、useState）
+    - API呼び出しの実装箇所（axios、fetch、カスタムフック）
+    - 主要画面とバックエンドAPIの対応関係
+    - **具体的なコマンド例**:
+      - `grep -r ""createSlice\|configureStore"" --include=""*.ts"" --include=""*.tsx""`（Redux Toolkit）
+      - `grep -r ""axios\|fetch"" --include=""*.ts"" --include=""*.tsx""`
+      - `grep -r ""useState\|useEffect\|useContext"" --include=""*.tsx"" --include=""*.jsx""`
+    - `frontend_analysis.md`として保存
+
+35. **次期システムへ引き継ぐべき仕様の要点版を作成する**（SHOULD）
+    - 現行システムの重要な仕様、制約、業務ルール
+    - 次期システム設計時に考慮すべきポイント
+    - `migration_considerations.md`として保存
+
+36. **廃止候補機能一覧を作成する**（SHOULD）
+    - 使用されていない機能、古い機能
+    - 次期システムで廃止を検討すべき機能
+    - `deprecated_features.md`として保存
+
+### フェーズ8: 成果物の統合と最終レビュー
+
+37. **すべての成果物を整理する**
+    - `docs/reverse_engineering/`ディレクトリを作成
+    - すべてのMarkdownファイル、図を整理して配置
+    - 目次（`README.md`）を作成し、各ドキュメントへのリンクを記載
+
+38. **成果物の品質を確認する**
+    - すべてのMUST成果物が作成されているか確認
+    - **品質ゲート**:
+      - コントローラーカバレッジ: 100%の`@RestController`が列挙されている
+      - マッパーカバレッジ: 100%の`@Mapper`インターフェースが列挙されている
+      - バッチジョブカバレッジ: 100%のSpring Batchジョブまたは`@Scheduled`メソッドが列挙されている
+      - React Routerカバレッジ: 100%の`<Route>`定義が列挙されている（React使用時）
+      - 実利用ルート: ログから抽出した上位N件のエンドポイントがAPI一覧にタグ付けされている
+    - 図が正しく表示されるか確認
+    - Markdownの書式が正しいか確認
+    - リンク切れがないか確認
+
+39. **成果物をユーザーに提示する**
+    - `docs/reverse_engineering/README.md`の場所を伝える
+    - 主要な発見事項、課題、推奨事項をサマリーとして報告
+    - 追加で調査が必要な箇所があれば提案
+
+## 仕様
+
+### 成果物の要件
+
+**MUST成果物（必須）:**
+- 設定: Config Inventory（アプリケーション設定、ビルド設定、Webサーバー設定、コンテナ設定、認証設定）
+- アーキテクチャ: システム構成図、モジュール構成図、依存関係図
+- データモデル: ER図、テーブル定義書、エンティティ対応表
+- コードロジック: パッケージ構成一覧、主要呼び出し階層、共通処理一覧
+- 実行時挙動: API一覧、バッチ一覧、外部連携一覧
+- ドキュメント: システム概要書、機能一覧、主要業務フロー、現行課題一覧
+
+**SHOULD成果物（推奨）:**
+- アプリ起動シーケンス図
+- 業務的に重要なマスタデータのサンプル
+- カラムに隠れた業務ルールの注釈
+- Util/Baseクラスの責務整理
+- ビジネスロジック分散箇所の棚卸し
+- アクセスログ分析による実利用ルート
+- 画面遷移図
+- 次期システムへ引き継ぐべき仕様の要点版
+- 廃止候補機能一覧
+
+### 成果物の形式
+
+- **ドキュメント**: Markdown形式（`.md`）
+- **図**: Mermaid、PlantUML、またはPNG/SVG形式
+- **API仕様**: Markdown形式、可能であればOpenAPI（YAML/JSON）形式も
+- **ER図**: Mermaid ERD、またはPNG/SVG形式
+
+### 成果物の配置
+
+すべての成果物は`docs/reverse_engineering/`ディレクトリに配置し、以下の構造で整理する:
+
+```
+docs/reverse_engineering/
+├── README.md                          # 目次
+├── system_overview.md                 # システム概要書
+├── technical_stack.md                 # 技術スタック詳細
+├── config_inventory.md                # 設定と実行環境の棚卸し（MUST）
+├── runtime_snapshot.md                # 実行時スナップショット（実利用ルート）
+├── architecture/
+│   ├── system.md                      # システム構成図
+│   ├── module.md                      # モジュール構成図
+│   ├── dependencies.md                # 依存関係図
+│   └── startup_sequence.md            # アプリ起動シーケンス図（SHOULD）
+├── data_model/
+│   ├── erd.md                         # ER図
+│   ├── tables.md                      # テーブル定義書
+│   ├── entity_mapping.md              # エンティティ対応表
+│   ├── master_samples.md              # マスタデータサンプル（SHOULD）
+│   └── business_rules.md              # 業務ルール注釈（SHOULD）
+├── code/
+│   ├── package_structure.md           # パッケージ構成一覧
+│   ├── call_hierarchy.md              # 主要呼び出し階層
+│   ├── common_logic.md                # 共通処理一覧
+│   ├── util_base_classes.md           # Util/Baseクラス（SHOULD）
+│   └── business_logic_distribution.md # ビジネスロジック分散（SHOULD）
+├── runtime/
+│   ├── api_list.md                    # API一覧
+│   ├── api_spec.yaml                  # OpenAPI仕様（可能であれば）
+│   ├── batch_list.md                  # バッチ一覧
+│   └── external_integration_list.md   # 外部連携一覧
+├── features/
+│   ├── feature_list.md                # 機能一覧
+│   ├── business_flow_*.md             # 主要業務フロー
+│   └── screen_transition.md           # 画面遷移図（SHOULD）
+├── issues/
+│   └── current_issues.md              # 現行課題一覧
+├── migration/
+│   ├── migration_considerations.md    # 引き継ぎ仕様（SHOULD）
+│   ├── deprecated_features.md         # 廃止候補機能（SHOULD）
+│   └── usage_analysis.md              # 実利用ルート分析（SHOULD）
+├── security/
+│   └── security_overview.md           # セキュリティ概要（認証/認可/PII）
+└── services/                          # マルチサービス構成の場合
+    ├── <service_name_1>/              # 各サービスの成果物（architecture/, data_model/, code/, runtime/）
+    └── <service_name_2>/              # 同上
+```
+
+**注記**: マルチサービス/マルチリポジトリの場合、各サービスの成果物は`services/<service_name>/`配下に配置し、集約した成果物（サービス間依存関係図、共通の関心事など）は`docs/reverse_engineering/`直下に配置します。
+
+### 完了の定義
+
+- すべてのMUST成果物が作成され、`docs/reverse_engineering/`に配置されている
+- 目次（`README.md`）が作成され、各ドキュメントへのリンクが機能している
+- 品質ゲートを満たしている（コントローラー、マッパー、バッチジョブのカバレッジが100%）
+- 主要な発見事項、課題、推奨事項がサマリーとして報告されている
+- ユーザーが成果物を確認し、追加の調査が不要であることを確認している
+
+### テンプレートとサンプル
+
+以下は、成果物作成時に使用できるMermaidテンプレートとMarkdown表のサンプルです。
+
+**システム構成図（Mermaid）:**
+```mermaid
+graph TB
+    Client[クライアント]
+    ALB[ALB]
+    Apache[Apache HTTP Server]
+    App1[HKK Online<br/>Spring Boot:3000]
+    App2[HKK WebAPI<br/>Spring Boot:5000]
+    RDS[(PostgreSQL RDS)]
+    S3[S3 Bucket]
+    External[外部システム]
+    
+    Client --> ALB
+    ALB --> Apache
+    Apache --> App1
+    Apache --> App2
+    App1 --> RDS
+    App2 --> RDS
+    App1 --> S3
+    App2 --> External
+```
+
+**ER図（Mermaid）:**
+```mermaid
+erDiagram
+    USERS ||--o{ ORDERS : places
+    USERS {
+        int user_id PK
+        string username
+        string email
+        timestamp created_at
+    }
+    ORDERS {
+        int order_id PK
+        int user_id FK
+        decimal total_amount
+        timestamp order_date
+    }
+```
+
+**API一覧表（Markdown）:**
+| HTTPメソッド | URI | 概要 | 認証 | 頻度 |
+|------------|-----|------|------|------|
+| GET | /api/users | ユーザー一覧取得 | 必要 | 高 |
+| POST | /api/users | ユーザー作成 | 必要 | 中 |
+| GET | /api/users/{id} | ユーザー詳細取得 | 必要 | 高 |
+
+**テーブル定義表（Markdown）:**
+| カラム名 | 型 | NULL | デフォルト | 説明 |
+|---------|-----|------|-----------|------|
+| user_id | INTEGER | NOT NULL | - | ユーザーID（主キー） |
+| username | VARCHAR(100) | NOT NULL | - | ユーザー名 |
+| email | VARCHAR(255) | NOT NULL | - | メールアドレス |
+| created_at | TIMESTAMP | NOT NULL | CURRENT_TIMESTAMP | 作成日時 |
+
+**現行課題一覧の構成例:**
+- **設計上の問題**: 循環依存、レイヤー違反、責務の不明確さ
+- **コード品質の問題**: 重複コード、複雑度の高いメソッド、テストカバレッジ不足
+- **データベースの問題**: インデックス不足、N+1問題、デッドロックリスク
+- **セキュリティの問題**: 脆弱性、認証・認可の不備
+- **パフォーマンスの問題**: 遅いクエリ、メモリリーク
+
+**画面遷移図（Mermaid）:**
+```mermaid
+flowchart TD
+    Login[ログイン画面] --> Home[ホーム画面]
+    Home --> UserList[ユーザー一覧]
+    Home --> OrderList[注文一覧]
+    UserList --> UserDetail[ユーザー詳細]
+    UserDetail --> UserEdit[ユーザー編集]
+    UserEdit --> UserList
+    OrderList --> OrderDetail[注文詳細]
+    OrderDetail --> OrderEdit[注文編集]
+    OrderEdit --> OrderList
+```
+
+**CI/CD設定例（GitHub Actions）:**
+```yaml
+name: Validate Documentation
+on: [push, pull_request]
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v3
+      - name: Check Markdown links
+        run: |
+          npm install -g markdown-link-check
+          markdown-link-check docs/**/*.md
+      - name: Validate Mermaid syntax
+        run: |
+          npm install -g @mermaid-js/mermaid-cli
+          find docs -name ""*.md"" -exec sh -c 'grep -q ""```mermaid"" ""$1"" && mmdc -i ""$1"" -o /tmp/test.png' _ {} \;
+```
+
+**CI/CD設定例（AWS CodeBuild）:**
+```yaml
+version: 0.2
+phases:
+  install:
+    commands:
+      - npm install -g markdown-link-check @mermaid-js/mermaid-cli
+  build:
+    commands:
+      - markdown-link-check docs/**/*.md
+      - find docs -name ""*.md"" -exec sh -c 'grep -q ""```mermaid"" ""$1"" && mmdc -i ""$1"" -o /tmp/test.png' _ {} \;
+```
+
+## アドバイスとポイント
+
+### 効率的な調査のために
+
+- **実行時の可観測性を最初に確認する**: ログ、トレース、メトリクスから実際に使用されているエンドポイントや処理を特定すると、調査の優先順位を決めやすい
+- **既存ドキュメントを最初に確認する**: README、docs、Wikiなどに有用な情報がある場合がある。ただし、古い情報の可能性があるため、コードと照合する
+- **エントリーポイントから追跡する**: コントローラー、バッチジョブなどのエントリーポイントから処理を追跡すると、システムの動作を理解しやすい
+- **静的解析ツールを活用する**: IntelliJ IDEA、SonarQube、Understandなどのツールを使用すると、コールグラフ、依存関係、コード品質を効率的に分析できる
+- **データベースツールを活用する**: DBeaver、IntelliJ IDEA、SchemaSpyなどを使用すると、ER図を自動生成できる
+- **実行環境にアクセスできる場合は動的解析を行う**: アプリケーションを実際に実行し、ログ、トレース、プロファイラーを使用して動作を確認する
+- **オフライン代替パスを常に用意する**: 実行環境やデータベースにアクセスできない場合でも、ソースコード解析のみで最小限の成果物を作成できるようにする
+- **自動化できる部分は自動化する**: コマンドラインツール、スクリプトを使用して、エンドポイント抽出、依存関係分析、設定ファイル検索などを自動化する
+- **Doc-as-Codeを実践する**: ドキュメントをMarkdownで記述し、Gitで管理し、PRでレビューし、CIでリンク切れやMermaid構文をチェックする
+  - GitHub Actions例: `markdown-link-check`でリンク切れチェック、`@mermaid-js/mermaid-cli`でMermaid構文検証
+  - AWS CodeBuild例: buildspecで`npm install -g markdown-link-check @mermaid-js/mermaid-cli`を実行し、`markdown-link-check docs/**/*.md`と`mmdc --version`でバリデーション
+
+### コード理解のために
+
+- **レイヤーアーキテクチャを意識する**: Controller、Service、Repository、Utilなどのレイヤーを意識して、責務を理解する
+- **共通処理を先に理解する**: 認証、例外ハンドリング、トランザクション管理などの共通処理を先に理解すると、個別の機能を理解しやすい
+- **ビジネスロジックの所在を特定する**: ビジネスロジックがどこに実装されているか（Service、Controller、Utilなど）を特定する
+- **条件分岐に注目する**: if文、switch文、三項演算子などの条件分岐は、業務ルールが隠れている可能性が高い
+- **デフォルト値、フォールバック処理に注目する**: デフォルト値やフォールバック処理に、暗黙の業務ルールが含まれている場合がある
+
+### データモデル理解のために
+
+- **外部キー制約を確認する**: 外部キー制約から、テーブル間のリレーションを理解する
+- **インデックスを確認する**: インデックスから、よく使用されるクエリパターンを推測する
+- **トリガー、ストアドプロシージャを確認する**: データベース側にビジネスロジックが実装されている場合がある
+- **カラム名、テーブル名から業務を推測する**: 命名規則から、業務ドメインを推測する
+
+### ドキュメント作成のために
+
+- **図を活用する**: テキストだけでなく、図を使用すると理解しやすい
+- **Mermaidを活用する**: MermaidはMarkdown内に記述でき、バージョン管理しやすい
+- **具体例を含める**: 抽象的な説明だけでなく、具体的なコード例、データ例を含める
+- **課題を明記する**: 理解できなかった箇所、不明な箇所は正直に記載する
+
+### 注意すべきパターン
+
+- **循環依存**: モジュール間の循環依存は、リファクタリングの障害となる。発見したら記録する
+- **レイヤー違反**: ControllerからRepositoryを直接呼び出すなど、レイヤーを飛び越えた呼び出しは問題の兆候
+- **God Class/God Method**: 1つのクラス/メソッドに多くの責務が集中している場合、リファクタリング候補
+- **重複コード**: 同じようなコードが複数箇所にある場合、共通化の機会
+- **マジックナンバー/マジックストリング**: ハードコードされた数値や文字列は、業務ルールが隠れている可能性
+- **コメントアウトされたコード**: 古いロジック、廃止された機能の痕跡。履歴を理解する手がかり
+
+### 時間管理
+
+- **MUST成果物を優先する**: 時間が限られている場合、MUST成果物を優先し、SHOULD成果物は後回しにする
+- **完璧を目指さない**: すべてを完璧に理解する必要はない。重要な部分を優先し、不明な箇所は記録しておく
+- **段階的に詳細化する**: 最初は全体像を把握し、その後、重要な部分を詳細化する
+
+## 禁止事項
+
+- **推測だけで記述しない**: コードやデータベースを確認せずに、推測だけでドキュメントを作成しない。不明な場合は「不明」と記載する
+- **古いドキュメントをそのまま信用しない**: 既存のドキュメントが古い可能性があるため、必ずコードと照合する
+- **個人情報を含めない**: サンプルデータを抽出する際、個人情報（氏名、メールアドレス、電話番号など）を含めない
+- **本番環境を直接操作しない**: 調査のために本番環境のデータを変更したり、本番環境で実験的なコードを実行したりしない
+- **セキュリティ情報を平文で記載しない**: パスワード、APIキー、秘密鍵などのセキュリティ情報をドキュメントに平文で記載しない
+","published","team","org-f0aabefe9bcb4ccb994e4469608a3921","2026-03-24T01:04:35.386463Z","2026-03-24T01:04:35.386463Z","","","","",""
+"playbook-4ae0b49a88bf44c3b8d0d46205763d00","FIVE:既存コードベースのリバースエンジニアリングと仕様書作成","# Playbook: 既存コードベースのリバースエンジニアリングと仕様書作成
+
+## 概要
+
+このplaybookは、設計書が無い、または古くなっている既存コードベースを調査し、システム刷新や保守のために必要な仕様書を作成するための手順を提供します。エンタープライズシステム（ASP.NET MVC、Ext JS、SQL Serverなど）を対象とし、アーキテクチャ図、ER図、API仕様書、システム概要書などの包括的なドキュメントを生成します。
+
+## ユーザーから必要な情報
+
+1. **対象コードベースの場所**
+   - リポジトリのパス、またはGitリポジトリのURL
+   - 調査対象のブランチ名（デフォルト: main/master）
+
+2. **技術スタックの概要**（不明な場合は調査フェーズで特定）
+   - バックエンド技術（例: ASP.NET MVC、Spring.NET、.NET Framework）
+   - フロントエンド技術（例: Ext JS）
+   - ORM/データアクセス（例: IBatisNet / MyBatis.NET）
+   - データベース（例: SQL Server）
+   - インフラ（例: Azure）
+
+3. **調査の焦点**
+   - 全体像の把握が目的か、特定機能の詳細仕様化が目的か、または両方か
+   - 特に重要な機能やモジュール（ある場合）
+
+4. **成果物の優先度**
+   - MUST成果物: アーキテクチャ図、ER図、API一覧、システム概要書など
+   - SHOULD成果物: トレーシング図、廃止候補機能一覧など
+   - どの成果物を優先するか
+
+5. **アクセス情報**（必要に応じて）
+   - データベース接続情報（ER図生成のため）
+   - 実行環境へのアクセス（動的解析のため）
+   - 外部システム連携の情報
+
+## 手順
+
+**注記: マルチサービス/マルチリポジトリの場合**
+- 複数のサービスやリポジトリで構成されるシステムの場合、各サービスごとにフェーズ2〜5を繰り返し実行してください
+- 各サービスの調査が完了したら、トップレベルのアーキテクチャ図、サービス間依存関係図、共通の関心事（認証、ログ、監視など）を集約してください
+- 各サービスの成果物は`docs/reverse_engineering/services/<service_name>/`に配置し、集約した成果物は`docs/reverse_engineering/`直下に配置してください
+
+### フェーズ1: 初期調査とセットアップ（全体像の把握）
+
+1. **コードベースの構造を把握する**
+   - リポジトリをクローンまたは指定されたパスに移動
+   - ディレクトリ構造を確認し、主要なモジュール/パッケージを特定
+   - README、docs、設計書などの既存ドキュメントを確認
+   - `.gitignore`、ビルドファイル（`*.csproj`、`*.sln`、`packages.config`など）を確認
+
+2. **技術スタックを特定する**
+   - バックエンド: ASP.NET MVC (C#)、.NET Framework 4.8、Spring.NET (DI/IoC)、Spring.Web.Mvc5
+   - フロントエンド: Ext JS 4.0.7（グリッド・フォームベースのSPA的UI）
+   - ORM/データアクセス: IBatisNet (MyBatis.NET)、SqlMap XMLによるSQL定義、Dictionary型パラメータ
+   - データベース: SQL Server（本番）、Oracle（テスト互換、歴史的サポート）
+   - ロギング: log4net + Common.Logging
+   - 帳票: NPOI (Excel出力)
+   - インフラ: Azure
+   - 外部連携: Bloomberg（価格取込バッチ）
+   - 技術スタック詳細を`technical_stack.md`に記録
+
+3. **設定と実行環境の棚卸し（Config Inventory）を作成する**
+   - アプリケーション設定: `Web.config`（`<appSettings>`、`<spring>`セクション）、`App.config`（バッチ用）
+   - Spring.NET設定: DI定義XML（`Index.xml`、`Controller.xml`、`Service.xml`、`Dao.xml`）、`<objects>`定義
+   - IBatisNet設定: `SqlMap.xml`（SqlMapperFactory設定）、各モジュールのSqlMap XMLファイル
+   - ビルド設定: `*.csproj`、`*.sln`、`packages.config`（NuGetパッケージ管理）
+   - Webサーバー設定: IIS設定（`<system.webServer>`セクション）、セッション設定（StateServer）
+   - 認証設定: Windows認証 / Forms認証（`<authentication mode=""Windows"">`）、AD連携
+   - ロギング設定: `Log4Net.xml`、Common.Logging設定
+   - フロントエンド設定: Ext JS 4のアプリケーション設定、画面別JSファイル
+   - **ASP.NET固有**: `<system.web>`（compilation、sessionState、authentication、authorization）、`<system.webServer>`（modules、handlers）の設定を抽出
+   - **Spring.NET固有**: `<resource uri=""assembly://..."">`によるDI設定ファイルのチェーン構造を追跡
+   - **具体的なコマンド例**:
+     - `find . -name ""Web.config"" -o -name ""App.config""`
+     - `find . -name ""*.sln"" -o -name ""*.csproj""`
+     - `find . -name ""Log4Net.xml""`
+     - `grep -r ""<resource uri="" --include=""*.config"" --include=""*.xml""`（Spring.NET設定チェーンの追跡）
+     - `grep -r ""<object id="" --include=""*.xml""`（Spring.NET Bean定義の抽出）
+     - `find . -name ""SqlMap.xml""`（IBatisNet設定の特定）
+   - FIVE固有: `ENVIRONMENT`キー（`1`=本番、`2`=テスト、`3`=本番AD認証）による環境切替を確認
+   - `config_inventory.md`として保存（MUST成果物）
+
+4. **実行時スナップショットを取得する（可能な場合）**
+   - IISログ、log4netログを確認し、実際に使用されているエンドポイントを特定
+   - 頻繁にアクセスされるAPI、画面を特定し、優先的に調査する対象を決定
+   - **オフライン代替**: ログにアクセスできない場合、Spring.NET XML定義（`Controller.xml`）からController一覧を抽出し、各ControllerのActionメソッドを列挙
+   - **具体的なコマンド例**:
+     - `grep -r ""<object id=.*Controller"" --include=""*.xml""`（Controller一覧の抽出）
+   - 実利用ルートの上位を`runtime_snapshot.md`に記録
+
+5. **エントリーポイントを特定する**
+   - Webアプリケーション: ASP.NET MVCコントローラー（Spring.NET XML定義で登録）、ルーティング定義（`Global.asax.cs`の`RouteTable.Routes.MapRoute`）
+   - バッチ処理: `IBatchService`インターフェース実装クラス、コンソールアプリケーション（`FIVE.Batch.App`）
+   - **ASP.NET MVC + Spring.NET固有**: Controller定義はSpring.NET XMLで管理される。`<object id=""FVxxxxxController"" type=""..."">`を検索
+   - **Ext JS固有**: 画面別JavaScriptファイル（`FVxxxxx_*.js`、`*Layout.js`）を検索
+   - **具体的なコマンド例**:
+     - `grep -r ""<object id=.*Controller"" --include=""*.xml""`（Spring.NET Controller定義の抽出）
+     - `grep -r ""class.*Controller"" --include=""*.cs""`（C# Controllerクラスの検索）
+     - `grep -r ""IBatchService"" --include=""*.cs""`（バッチサービスの検索）
+     - `find . -name ""FV*.js"" -not -path ""*/Extjs4/*""`（画面別JSファイルの検索）
+     - `grep -r ""MapRoute"" --include=""*.cs""`（ルーティング定義の検索）
+   - エントリーポイント一覧を`entry_points.md`に記録
+
+6. **依存関係を可視化する**
+   - パッケージ/モジュール構成を確認
+   - レイヤー間の依存関係を特定（Controller → Service → IFiveDao/BaseDao → SqlMap XML → SQL Server）
+   - Spring.NET XML定義から依存注入の関係を追跡（`<property name=""Service"" ref=""...""/>`、`<property name=""Dao"" ref=""...""/>`）
+   - 循環依存の有無を確認
+   - 共通ライブラリ、ユーティリティクラスを特定
+   - **具体的なコマンド例**:
+     - `grep -r ""<property name=.*ref="" --include=""*.xml""`（Spring.NET DI依存関係の抽出）
+     - `grep -r ""ProjectReference"" --include=""*.csproj""`（プロジェクト間参照の抽出）
+     - `find . -name ""packages.config"" -exec grep -H ""package id"" {} \;`（NuGetパッケージ依存の抽出）
+
+### フェーズ2: アーキテクチャの解析と文書化
+
+7. **システム構成図を作成する**
+   - コンポーネント構成: IIS Webサーバー、ASP.NET MVCアプリケーション、Spring.NET DIコンテナ、IBatisNet、SQL Server、バッチコンソールアプリ
+   - デプロイメント構成: Azure App Service / VM、Azure SQL Database
+   - 外部連携: Bloomberg（価格データ取込）
+   - Mermaid、PlantUML、またはdraw.ioを使用して図を作成
+   - `architecture_system.md`または`architecture_system.png`として保存
+
+8. **Azureインフラの詳細を調査する**（Azure環境の場合）
+   - Azure App Service / VM: Webアプリケーションのホスティング構成
+   - Azure SQL Database: データベースインスタンス構成
+   - Azure Blob Storage: ファイルストレージ（帳票テンプレート、一時ファイル等）
+   - Azure Active Directory: 認証連携（Windows認証 / AD認証）
+   - **オフライン代替**: IaCリポジトリ（ARM Template、Bicep、Terraform）からリソース定義を解析。なければ`Web.config`の接続文字列やappSettings等から推測
+   - `architecture_azure_infrastructure.md`として保存
+
+9. **モジュール構成図を作成する**
+   - パッケージ/モジュールの階層構造
+   - 主要クラス/コンポーネントの責務
+   - レイヤーアーキテクチャ（プレゼンテーション層: Ext JS + ASP.NET MVC Controller、ビジネスロジック層: Service、データアクセス層: IFiveDao/BaseDao + SqlMap XML）
+   - Mermaid、PlantUMLを使用して図を作成
+   - `architecture_module.md`または`architecture_module.png`として保存
+
+10. **依存関係図を作成する**
+    - モジュール間の依存関係（PF.Web → PF.App → PF.Dao → PF.Common、FIVE → PF.App）
+    - 外部ライブラリへの依存（Spring.NET、IBatisNet、NPOI、log4net等）
+    - 循環依存の箇所（あれば警告として記載）
+    - `architecture_dependencies.md`として保存
+
+### フェーズ3: データモデルの解析と文書化
+
+11. **データベーススキーマを調査する**
+    - データベース接続情報が提供されている場合、直接接続してスキーマを取得
+    - 接続情報がない場合、**SqlMap XMLファイル**（最も信頼性の高いテーブル/カラム情報源）、ストアドプロシージャ（`SQL_SP/SP/`）、SQLビュー（`SQL_VIEW/VIEW/`）、XSDスキーマファイル（`Config.Schema/`）からテーブル構造を推定
+    - テーブル一覧、カラム定義、制約（主キー、外部キー、ユニーク制約）を抽出
+
+12. **ER図を生成する**
+    - SqlMap XMLおよびストアドプロシージャから推定したテーブル関連図を作成
+    - データベースツール（DBeaver、SSMS、SchemaSpy）を使用してER図を生成（DB接続可能な場合）
+    - または、SqlMap XMLからMermaid ERDを作成
+    - テーブル間のリレーション（1対1、1対多、多対多）を明示
+    - `data_model_erd.md`または`data_model_erd.png`として保存
+
+13. **テーブル定義書を作成する**
+    - 各テーブルについて: テーブル名、物理名、論理名（コメントやXSDから推測）
+    - 各カラムについて: カラム名、型、NULL可否、デフォルト値、説明
+    - 制約: 主キー、外部キー、ユニーク制約、チェック制約
+    - インデックス情報
+    - 楽観的排他制御: `RowVersion`列、枝番（branch number）によるバージョニング
+    - Markdown形式で`data_model_tables.md`として保存
+
+14. **エンティティ対応表を作成する**
+    - SqlMap XMLのstatement IDとC# Service/Controllerメソッドの対応
+    - XSDスキーマファイル（`*.xsd`）とDBテーブルの対応
+    - **IBatisNet固有**: SqlMap XMLファイルの`<statement>`、`<select>`、`<insert>`、`<update>`、`<delete>`要素を抽出。Statement ID命名規則は`FVxxxxx.メソッド名.アクション`（例: `FV40101.GetSectionID_Mas.Select`）
+    - **具体的なコマンド例**:
+      - `find . -name ""*.xml"" -path ""*/Config/SqlMap/*""`（SqlMap XMLファイルの検索）
+      - `grep -r -E ""<select id=|<insert id=|<update id=|<delete id=|<statement id=|<procedure id="" --include=""*.xml""`（SQL statement抽出）
+      - `find . -name ""*.xsd"" -path ""*/Schema/*""`（XSDスキーマファイルの検索）
+      - `find . -name ""*.sql"" -path ""*/SQL_SP/*""`（ストアドプロシージャの検索）
+    - 動的SQL（`<dynamic>`、`<isNotEmpty>`、`<isEqual>`、`<iterate>`）の使用箇所を特定し、注意が必要な箇所として記録
+    - `data_model_entity_mapping.md`として保存
+
+### フェーズ4: コードロジックの静的解析
+
+15. **パッケージ構成一覧を作成する**
+    - 主要パッケージ/モジュールの一覧と責務
+    - 各パッケージのクラス数、行数
+    - `code_package_structure.md`として保存
+
+16. **主要呼び出し階層を解析する**
+    - Controller → Service (Interface) → IFiveDao/BaseDao → DataTableAccess → SqlMap XML → SQL Server の呼び出しフロー
+    - Spring.NET XML定義からDI注入チェーンを追跡
+    - 主要なビジネスロジックの処理フロー
+    - 主要な処理について、シーケンス図またはコールグラフを作成
+    - `code_call_hierarchy.md`として保存
+
+17. **共通処理一覧を作成する**
+    - 認証・認可: Windows認証 / Forms認証（`Web.config`）、`FVValidator`（権限チェック）、`AuthLimitFlag`による画面アクセス制御
+    - 例外ハンドリング: グローバル例外ハンドラー、カスタム例外クラス
+    - バリデーション: `InputValidator`（PF.App）、`BizValidator`（PF.Web）、XML定義の入力チェックルール
+    - トランザクション管理: Spring.NET `<tx:attribute-driven>`、`IbatisPlatformTransactionManager`
+    - 楽観的排他制御: `RowVersion`列によるバージョニング、枝番（branch number）管理
+    - セッション管理: ASP.NET StateServer（`tcpip=127.0.0.1:42424`）
+    - ロギング: log4net + Common.Logging設定、ログ出力箇所
+    - 帳票出力: NPOI（ExcelReport）、テンプレートフォルダ・出力先フォルダの設定
+    - `code_common_logic.md`として保存
+
+18. **セキュリティ概要を作成する**
+    - 認証フロー: Windows認証（AD連携）、Forms認証（テスト環境）、`ENVIRONMENT`キーによる切替（`1`=本番、`2`=テスト、`3`=本番AD）
+    - 認可フロー: `FVValidatorController`/`FVValidatorService`による画面単位の権限チェック、`AuthLimitFlag`
+    - データ分類: PII（個人情報）を含むテーブル/カラムの特定
+    - セキュリティ実装箇所: `Web.config`の`<authentication>`/`<authorization>`、Spring.NET定義のController権限注入
+    - **具体的なコマンド例**:
+      - `grep -r ""authentication mode"" --include=""*.config""`（認証モードの確認）
+      - `grep -r ""FVValidator\|AuthLimitFlag\|AuthService"" --include=""*.cs"" --include=""*.xml""`（認可ロジックの検索）
+      - `grep -r ""ENVIRONMENT"" --include=""*.config"" --include=""*.cs""`（環境切替の確認）
+      - `grep -r ""password\|email\|phone\|address"" --include=""*.sql"" --include=""*.xml""`（PII候補の検出）
+    - `security/security_overview.md`として保存
+
+### フェーズ5: 実行時挙動の解析
+
+19. **ASP.NET MVC ルーティング定義を確認する**
+    - `Global.asax.cs`の`Application_Start`で定義されたルーティング（`RouteTable.Routes.MapRoute`）を確認
+    - Spring.NET XML定義（`Controller.xml`）から全Controller一覧を抽出
+    - 各ControllerのpublicメソッドからAction一覧を抽出
+    - **具体的なコマンド例**:
+      - `grep -r ""MapRoute"" --include=""*.cs""`
+      - `grep -r ""<object id=.*Controller"" --include=""*.xml""`
+      - `grep -r ""public.*ActionResult\|public.*JsonResult\|public.*ContentResult"" --include=""*.cs""`
+
+20. **API一覧を作成する**
+    - Spring.NET XML定義からController一覧を抽出し、各ControllerのActionメソッドを列挙
+    - ASP.NET MVCの規約ベースルーティング: `{controller}/{action}-{ext}` パターン
+    - 各画面は「ModeSelect（検索/一覧）」と「Data（詳細/編集）」のペアで構成
+    - 標準Controllerアクション: `Init`、`Search`、`UpdateDelete`、`Reference`
+    - 対応するService、SqlMap Statement IDを紐付け
+    - **具体的なコマンド例**:
+      - `grep -r ""<object id=.*Controller"" --include=""*.xml""`（Controller一覧の抽出）
+      - `grep -r ""public.*ActionResult\|public.*JsonResult"" --include=""*.cs""`（Actionメソッドの抽出）
+      - `grep -r ""Ext.Ajax.request\|Ext.data.Store"" --include=""*.js""`（フロントエンドからのAPI呼び出し箇所の特定）
+    - **オフライン代替**: OpenAPI/Swaggerは存在しないため、コード静的解析のみで抽出
+    - Markdown形式で`api_list.md`として保存
+
+21. **バッチ一覧を作成する**
+    - バッチジョブ名（FV8010/FV8030/FV8040/FV8060）、`IBatchService`実装クラス
+    - コンソールアプリケーション（`FIVE.Batch.App`）からの実行、コマンドライン引数
+    - 入力（データベース、外部API: Bloomberg）
+    - 出力（データベース更新）
+    - 対応ストアドプロシージャ（`P_FV8030_BBPriceCaptureProcess`、`P_FV8040_OptionExpiry`等）
+    - Spring.NET XML定義（`App.config`の`<spring><context>`）からバッチDI構成を確認
+    - 処理概要
+    - `batch_list.md`として保存
+
+22. **外部連携一覧を作成する**
+    - Bloomberg: 価格データ取込（FV8030バッチ）、接続方式、データ形式
+    - ファイル連携: Excel帳票出力（NPOI）、一時ファイル格納パス（`TempFolderPath`、`TempExcelPath`）
+    - 契約アップロード: CSVファイルアップロード（FV102xx）
+    - `external_integration_list.md`として保存
+
+### フェーズ6: ドキュメント作成
+
+23. **システム概要書を作成する**
+    - システムの目的、ビジネス要件（先物・オプション取引のデリバティブ管理）
+    - 主要機能の概要（約定入力、ポジション管理、夜間バッチ処理、帳票出力、規制報告）
+    - 技術スタック（フェーズ1で作成した`technical_stack.md`を統合）
+    - システム構成（フェーズ2で作成した図を参照）
+    - ユーザー種別、権限モデル（`AuthLimitFlag`、`FVValidator`）
+    - `system_overview.md`として保存
+
+24. **機能一覧を作成する**
+    - 画面一覧: 画面ID（FVxxxxx）、画面名、URL、主要機能、アクセス権限、対応JS/Controller/Service/SqlMap
+    - API一覧（フェーズ5で作成した`api_list.md`を参照）
+    - バッチ一覧（フェーズ5で作成した`batch_list.md`を参照）
+    - `feature_list.md`として保存
+
+25. **主要業務フローを作成する**
+    - 重要な業務プロセスについて、シーケンス図またはフローチャートを作成
+    - ユーザー操作（Ext JS UI）→ ASP.NET MVC Controller → Service → IFiveDao → SqlMap XML → SQL Server の流れ
+    - 代表的なフロー例: 先物約定入力、バッチ価格取込、オプション限月満期処理
+    - Mermaidを使用
+    - `business_flow_*.md`として保存（複数の業務フローがある場合）
+
+26. **現行課題一覧を作成する**
+    - 設計上の問題: 循環依存、レイヤー違反、責務の不明確さ
+    - コード品質の問題: 重複コード、複雑度の高いメソッド、テストカバレッジ
+    - データベースの問題: インデックス不足、N+1問題、デッドロックリスク
+    - セキュリティの問題: 脆弱性、認証・認可の不備
+    - パフォーマンスの問題: 遅いクエリ、メモリリーク
+    - 技術的負債: .NET Framework 4.8の古さ、Ext JS 4のEOL、Spring.NET/IBatisNetのメンテナンス状況
+    - `current_issues.md`として保存
+
+### フェーズ7: SHOULD成果物の作成（時間とリソースが許す場合）
+
+27. **アプリ起動シーケンス図を作成する**（SHOULD）
+    - アプリケーション起動時の初期化処理
+    - `Global.asax.cs`の`Application_Start`、Spring.NET DIコンテナの初期化、IBatisNet SqlMapperの生成
+    - `architecture_startup_sequence.md`として保存
+
+28. **業務的に重要なマスタデータのサンプルを抽出する**（SHOULD）
+    - `BasicParm_Mas`（SystemDate、AccountDate、NightBatchFlag等）
+    - `SectionID_Mas`、`Broker_Mas`、`Market_Mas`、`AccountNo_Mas`、`Commodity_Mas`等
+    - データベースから実際のサンプルデータを抽出（個人情報は除外）
+    - `data_model_master_samples.md`として保存
+
+29. **カラムに隠れた業務ルールを注釈する**（SHOULD）
+    - レガシーDBで列名が不明瞭な場合、SqlMap XMLおよびC#コードから業務ルールを推測
+    - ステータスコード、フラグの意味を解明（例: `NightBatchFlag`、`AuthLimitFlag`、`TradeType`、`CommType`、`ENVIRONMENT`キーの値`1`/`2`/`3`）
+    - `Constant.cs`クラスに定義されたマジック定数（例: `COMBOX_MASTER_YES`）の業務的意味を整理
+    - SqlMap XMLの`<isNotEmpty>`、`<isEqual>`条件分岐に隠れた業務ルールを抽出
+    - **具体的なコマンド例**:
+      - `grep -r ""const\|readonly"" --include=""*.cs"" -l`（定数定義ファイルの特定）
+      - `grep -r ""Flag\|Status\|Type\|Mode\|Cd"" --include=""*.xml"" -path ""*/SqlMap/*""`（フラグ・ステータス系カラムの検索）
+      - `grep -r ""<isEqual\|<isNotEmpty\|<isGreaterThan"" --include=""*.xml""`（条件分岐に隠れた業務ルールの検索）
+    - `data_model_business_rules.md`として保存 [4-cite-0](#4-cite-0) [4-cite-1](#4-cite-1) 
+
+30. **Util/Baseクラスの責務を整理する**（SHOULD）
+    - **PF基盤層の継承階層**:
+      - `BaseController`（`PF.Web.Controller`）: `System.Web.Mvc.Controller`を継承。JSON→DataTable変換、`OnActionExecuting`での入力チェック・カルチャー対応、セッション管理
+      - `BizController`（`PF.Web.Controller`）: `BaseController`を継承。業務画面共通のController基底クラス
+      - `BaseDao`（`PF.App.Dao`）: `IBaseDao`, `IApplicationContextAware`を実装。`ISqlMapper`/`DataTableAccess`を保持し、`Single`/`Select`等のDB操作を提供
+      - `FiveDao`（`FIVE.Dao`）: `BaseDao`を継承し`IFiveDao`を実装。`Delete`/`Insert`/`Update`操作を追加。FIVE環境の全DB操作はこのDaoを経由
+      - `DataTableAccess`（`PF.Dao.IBatisNet`）: IBatisNetの`ISqlMapper`をラップし、`DataTable`ベースのデータアクセスを提供
+    - **FIVE業務共通ユーティリティ**:
+      - `BusinessCommon`: 業務共通処理（UnitPrice取得等）。静的クラスで`IBaseDao`を直接取得
+      - `ComboxUtil`: コンボボックスデータ設定。マスタテーブルからの選択肢取得
+      - `Constant`: 業務定数定義
+      - `FVValidatorController`/`FVValidatorService`: 画面権限チェック
+    - **PF Web共通コントローラー**:
+      - `SelectWinController`: 汎用マスタ選択ポップアップ。SqlMap IDとテーブル名をパラメータで受け取り、動的にマスタデータを検索
+      - `LoginController`: ログイン処理
+      - `AuthController`: 認証・認可
+      - `MenuController`: メニュー表示
+    - **具体的なコマンド例**:
+      - `grep -r ""class.*:.*Base\|class.*:.*Biz"" --include=""*.cs""`（基底クラス継承の検索）
+      - `grep -r ""public static"" --include=""*.cs"" -path ""*/Common/*""`（静的ユーティリティメソッドの検索）
+    - `code_util_base_classes.md`として保存 [4-cite-2](#4-cite-2) [4-cite-3](#4-cite-3) [4-cite-4](#4-cite-4) [4-cite-5](#4-cite-5) [4-cite-6](#4-cite-6) 
+
+31. **ビジネスロジック分散箇所を棚卸しする**（SHOULD）
+    - ビジネスロジックがController、Service、Dao、Util、ストアドプロシージャなどに分散している箇所を特定
+    - 本来Serviceに集約すべきロジックの抽出
+    - 特に注意すべきパターン:
+      - `BusinessCommon`の静的メソッドに実装された業務ロジック（`ApplicationContextUtil.GetObject`で直接DAOを取得）
+      - `ComboxUtil`の静的メソッドに実装されたマスタ参照ロジック
+      - ストアドプロシージャ（`P_FV5060_*`、`P_FV6040_*`、`P_FV8030_*`等）に実装された集計・バッチロジック
+      - SqlMap XMLの動的SQL（`<dynamic>`、`<isNotEmpty>`）に埋め込まれた条件分岐ロジック
+    - **具体的なコマンド例**:
+      - `grep -r ""ApplicationContextUtil.GetObject"" --include=""*.cs""`（DIコンテナ外でのオブジェクト取得箇所）
+      - `grep -r ""SqlMap\.\|Dao\."" --include=""*.cs"" -path ""*/Controller/*""`（ControllerからのDB直接アクセス箇所）
+    - `code_business_logic_distribution.md`として保存 [4-cite-7](#4-cite-7) 
+
+32. **アクセスログ分析による実利用ルートを特定する**（SHOULD）
+    - IISアクセスログが利用可能な場合、実際に使用されているAPIエンドポイントを分析
+    - 使用頻度の高い機能、使用されていない機能を特定
+    - **オフライン代替**: ログにアクセスできない場合、Spring.NET XML定義のController一覧とJSファイルの`PS.Ajax.request`/`Ext.Ajax.request`呼び出しから利用パターンを推測
+    - **具体的なコマンド例**:
+      - `grep -r ""PS.Ajax.request\|Ext.Ajax.request"" --include=""*.js"" -not -path ""*/Extjs4/*""`（フロントエンドからのAPI呼び出し箇所）
+      - `grep -r ""url:"" --include=""*.js"" -path ""*/FIVE/Script/*""`（JSからのURL参照）
+    - `usage_analysis.md`として保存
+
+33. **画面遷移図を作成する**（SHOULD）
+    - FIVEシステムの画面遷移フロー
+    - ログイン → 商品選択（FV00101）→ メニュー（FV00201）→ 各業務画面（ModeSelect → Data）の遷移
+    - 各画面はiframeベースの子ウィンドウ/ポップアップとして開かれる（`openWindow`関数、`window.open`）
+    - SelectWinパターン: マスタデータ選択用の汎用ポップアップ機構（`SelectWinController`）
+    - **Ext JS固有**: `Ext.Window`によるモーダルポップアップ、`Ext.container.Viewport`によるメイン画面構成
+    - **具体的なコマンド例**:
+      - `grep -r ""openWindow\|window.open\|Ext.create.*Window"" --include=""*.js"" -not -path ""*/Extjs4/*""`（画面遷移の検索）
+      - `grep -r ""src=.*Controller/Init"" --include=""*.js""`（iframe経由の画面遷移）
+      - `grep -r ""SelectWin\|selectWin"" --include=""*.js"" --include=""*.cs""`（SelectWinパターンの使用箇所）
+    - Mermaidを使用
+    - `screen_transition.md`として保存 [4-cite-8](#4-cite-8) [4-cite-9](#4-cite-9) 
+
+34. **Ext JS固有の分析を行う**（SHOULD）
+    - 主要画面コンポーネントの一覧と責務
+    - 画面構成パターン: 各画面は`FVxxxxx_*Layout.js`（レイアウト定義）と`FVxxxxx_*.js`（イベントハンドラ・ビジネスロジック）のペアで構成
+    - カスタムコンポーネント（`ext4-mbk.js`で定義）:
+      - `Ext.form.field.PSNumber`: 数値入力フィールド（右寄せ、スピンボタン無効、必須入力マーク対応）
+      - `Ext.form.field.PSText`: テキスト入力フィールド
+      - `Ext.form.PSLabel`: ラベル
+      - `Ext.form.PSFieldSet`: フィールドセット
+      - `Ext.panel.PSPanel`: パネル
+      - `Ext.grid.PSPanel`: グリッドパネル
+      - `Ext.PSGridStore`: グリッド用データストア
+      - `Ext.PSActionCheckButton`: アクションチェック付きボタン（権限チェック連動）
+    - API呼び出しの実装: `PS.Ajax.request`（カスタムAjaxラッパー）、`Ext.data.Store`のautoLoad
+    - 主要画面とバックエンドControllerの対応関係（JSの`url`プロパティからController/Actionを特定）
+    - **具体的なコマンド例**:
+      - `find . -name ""FV*Layout.js"" -not -path ""*/Extjs4/*"" -not -path ""*/obj/*""`（レイアウトJSの検索）
+      - `find . -name ""FV*.js"" -not -name ""*Layout*"" -not -path ""*/Extjs4/*"" -not -path ""*/obj/*""`（ロジックJSの検索）
+      - `grep -r ""Ext.extend\|Ext.define.*PS"" --include=""*.js"" -path ""*/Common/*""`（カスタムコンポーネント定義の検索）
+      - `grep -r ""PS.Ajax.request"" --include=""*.js"" -not -path ""*/Extjs4/*""`（API呼び出し箇所の検索）
+    - `frontend_analysis.md`として保存 [4-cite-10](#4-cite-10) 
+
+35. **次期システムへ引き継ぐべき仕様の要点版を作成する**（SHOULD）
+    - 現行システムの重要な仕様、制約、業務ルール
+    - 次期システム設計時に考慮すべきポイント:
+      - 楽観的排他制御（`RowVersion`列、枝番管理）の仕様
+      - `BasicParm_Mas`によるシステム日付・会計日付・夜間バッチフラグの管理方式
+      - 先物（Contract_F）とオプション（Contract_O）の分離テーブル設計
+      - SelectWinパターン（汎用マスタ選択ポップアップ）の仕様
+      - ModeSelect/Dataペアの画面構成パターン
+      - Bloomberg価格取込バッチの外部連携仕様
+      - オプション限月満期処理の業務ルール
+    - `migration_considerations.md`として保存
+
+36. **廃止候補機能一覧を作成する**（SHOULD）
+    - 使用されていない機能、古い機能
+    - Oracle互換コード（`Config/SqlMap/Oracle/`配下のSqlMap XML）の廃止検討
+    - `$tf/`ディレクトリ内のTFVCメタデータ（Git移行済みのため不要）
+    - `Web/obj/Release/`配下のビルド成果物コピー
+    - コメントアウトされたコード（例: `FiveDao.Insert`メソッド内の`//return SqlMap.Insert(statementName, parameterObject);`）
+    - Forms認証関連コード（現在はWindows認証を使用）
+    - **具体的なコマンド例**:
+      - `find . -path ""*/Oracle/*"" -name ""*.xml""`（Oracle互換SqlMapの検索）
+      - `grep -r ""//.*return\|/\*.*TODO\|/\*.*FIXME"" --include=""*.cs""`（コメントアウト・TODO箇所の検索）
+      - `grep -r ""Forms\|FormsAuthentication"" --include=""*.cs"" --include=""*.config""`（Forms認証関連コードの検索）
+    - `deprecated_features.md`として保存 [4-cite-11](#4-cite-11) 
+
+### フェーズ8: 成果物の統合と最終レビュー
+
+37. **すべての成果物を整理する**
+    - `docs/reverse_engineering/`ディレクトリを作成
+    - すべてのMarkdownファイル、図を整理して配置
+    - 目次（`README.md`）を作成し、各ドキュメントへのリンクを記載
+
+38. **成果物の品質を確認する**
+    - すべてのMUST成果物が作成されているか確認
+    - **品質ゲート**:
+      - Controllerカバレッジ: 100%のSpring.NET XML定義済みController（`<object id=""FVxxxxxController"">`）が列挙されている
+      - SqlMapカバレッジ: 100%のSqlMap XMLファイル（`Config/SqlMap/`配下）が列挙されている
+      - バッチジョブカバレッジ: 100%の`IBatchService`実装クラスが列挙されている
+      - Ext JS画面カバレッジ: 100%の画面別JSファイル（`FVxxxxx_*.js`）が列挙されている
+      - ストアドプロシージャカバレッジ: 100%の`SQL_SP/SP/`配下のSPが列挙されている
+    - 図が正しく表示されるか確認
+    - Markdownの書式が正しいか確認
+    - リンク切れがないか確認
+
+39. **成果物をユーザーに提示する**
+    - `docs/reverse_engineering/README.md`の場所を伝える
+    - 主要な発見事項、課題、推奨事項をサマリーとして報告
+    - 追加で調査が必要な箇所があれば提案
+
+## 仕様
+
+### 成果物の要件
+
+**MUST成果物（必須）:**
+- 設定: Config Inventory（`Web.config`、Spring.NET XML設定、IBatisNet SqlMap設定、`Log4Net.xml`、`*.csproj`/`*.sln`）
+- アーキテクチャ: システム構成図、モジュール構成図、依存関係図
+- データモデル: ER図、テーブル定義書、エンティティ対応表（SqlMap statement ID ↔ Service/Controller対応）
+- コードロジック: パッケージ構成一覧、主要呼び出し階層、共通処理一覧
+- 実行時挙動: API一覧、バッチ一覧、外部連携一覧
+- ドキュメント: システム概要書、機能一覧、主要業務フロー、現行課題一覧
+
+**SHOULD成果物（推奨）:**
+- アプリ起動シーケンス図（`Global.asax.cs` → Spring.NET DIコンテナ初期化 → IBatisNet SqlMapper生成）
+- 業務的に重要なマスタデータのサンプル（`BasicParm_Mas`、`SectionID_Mas`等）
+- カラムに隠れた業務ルールの注釈（`Constant.cs`定数、フラグ値の意味）
+- Util/Baseクラスの責務整理（`BaseController` → `BizController`、`BaseDao` → `FiveDao`、`BusinessCommon`、`ComboxUtil`）
+- ビジネスロジック分散箇所の棚卸し（Controller/Service/Dao/SP/SqlMap XMLへの分散）
+- アクセスログ分析による実利用ルート（IISログまたはJS `PS.Ajax.request`からの推測）
+- 画面遷移図（ログイン → 商品選択 → メニュー → ModeSelect/Data、iframe/ポップアップ遷移）
+- Ext JS固有の分析（カスタムPSコンポーネント、`ext4-mbk.js`、画面JS構成パターン）
+- 次期システムへ引き継ぐべき仕様の要点版
+- 廃止候補機能一覧（Oracle互換コード、Forms認証コード、TFVCメタデータ等）
+
+### 成果物の形式
+
+- **ドキュメント**: Markdown形式（`.md`）
+- **図**: Mermaid記法（色指定なし）
+- **API仕様**: Markdown表形式
+- **ER図**: Mermaid ERD
+
+### 成果物の配置
+
+すべての成果物は`docs/reverse_engineering/`ディレクトリに配置し、以下の構造で整理する:
+
+```
+docs/reverse_engineering/
+├── README.md                          # 目次
+├── system_overview.md                 # システム概要書
+├── technical_stack.md                 # 技術スタック詳細
+├── config_inventory.md                # 設定と実行環境の棚卸し（MUST）
+├── runtime_snapshot.md                # 実行時スナップショット（実利用ルート）
+├── architecture/
+│   ├── system.md                      # システム構成図
+│   ├── module.md                      # モジュール構成図
+│   ├── dependencies.md                # 依存関係図
+│   ├── azure_infrastructure.md        # Azureインフラ構成（該当する場合）
+│   └── startup_sequence.md            # アプリ起動シーケンス図（SHOULD）
+├── data_model/
+│   ├── erd.md                         # ER図
+│   ├── tables.md                      # テーブル定義書
+│   ├── entity_mapping.md              # SqlMap statement ↔ Service/Controller対応表
+│   ├── master_samples.md              # マスタデータサンプル（SHOULD）
+│   └── business_rules.md             # 業務ルール注釈（SHOULD）
+├── code/
+│   ├── package_structure.md           # パッケージ構成一覧
+│   ├── call_hierarchy.md              # 主要呼び出し階層
+│   ├── common_logic.md                # 共通処理一覧
+│   ├── util_base_classes.md           # Util/Baseクラス（SHOULD）
+│   └── business_logic_distribution.md # ビジネスロジック分散（SHOULD）
+├── runtime/
+│   ├── api_list.md                    # API一覧
+│   ├── batch_list.md                  # バッチ一覧
+│   └── external_integration_list.md   # 外部連携一覧
+├── features/
+│   ├── feature_list.md                # 機能一覧
+│   ├── business_flow_*.md             # 主要業務フロー
+│   └── screen_transition.md           # 画面遷移図（SHOULD）
+├── frontend/
+│   └── frontend_analysis.md           # Ext JS固有の分析（SHOULD）
+├── issues/
+│   └── current_issues.md              # 現行課題一覧
+├── migration/
+│   ├── migration_considerations.md    # 引き継ぎ仕様（SHOULD）
+│   ├── deprecated_features.md         # 廃止候補機能（SHOULD）
+│   └── usage_analysis.md              # 実利用ルート分析（SHOULD）
+└── security/
+    └── security_overview.md           # セキュリティ概要（認証/認可/PII）
+```
+
+### 完了の定義
+
+- すべてのMUST成果物が作成され、`docs/reverse_engineering/`に配置されている
+- 目次（`README.md`）が作成され、各ドキュメントへのリンクが機能している
+- 品質ゲートを満たしている（Controller、SqlMap XML、バッチジョブ、Ext JS画面、ストアドプロシージャのカバレッジが100%）
+- 主要な発見事項、課題、推奨事項がサマリーとして報告されている
+- ユーザーが成果物を確認し、追加の調査が不要であることを確認している
+
+### テンプレートとサンプル
+
+以下は、成果物作成時に使用できるMermaidテンプレートとMarkdown表のサンプルです。
+
+**システム構成図（Mermaid）:**
+```mermaid
+graph TB
+    Client[""クライアント (ブラウザ / Ext JS 4)""]
+    IIS[""IIS Web Server""]
+    App[""FIVE Online\nASP.NET MVC / .NET Framework 4.8""]
+    SpringNET[""Spring.NET DI Container""]
+    IBatis[""IBatisNet (SqlMap XML)""]
+    DB[(""SQL Server"")]
+    Batch[""FIVE Batch\n.NET Console App""]
+    Bloomberg[""Bloomberg\n(価格データ)""]
+
+    Client --> IIS
+    IIS --> App
+    App --> SpringNET
+    SpringNET --> IBatis
+    IBatis --> DB
+    Batch --> DB
+    Batch --> Bloomberg
+```
+
+**ER図（Mermaid）:**
+```mermaid
+erDiagram
+    Contract_F ||--o{ TransferLog_DTL : ""振替明細""
+    TransferLog_HDR ||--o{ TransferLog_DTL : ""contains""
+    Contract_F {
+        string SectionID
+        string CommodityCd
+        string MarketCd
+        string BrokerCd
+        string DelMonth
+        string TradeType
+        decimal Price
+        int Quantity
+        datetime TradeDate
+        binary RowVersion
+    }
+    Contract_O {
+        string SectionID
+        string CommodityCd
+        string MarketCd
+        string OptionType
+        decimal StrikePrice
+        string DelMonth
+        datetime ExpiryDate
+        binary RowVersion
+    }
+    BasicParm_Mas {
+        datetime SystemDate
+        datetime AccountDate
+        string NightBatchFlag
+    }
+    CurrentPrice_F {
+        string CommodityCd
+        string MarketCd
+        string DelMonth
+        decimal SettlementPrice
+    }
+```
+
+**API一覧表（Markdown）:**
+| 画面ID | Controller | Action | HTTPメソッド | URI | 概要 | 対応Service | SqlMap ID |
+|--------|-----------|--------|------------|-----|------|------------|-----------|
+| FV10101 | FV10101Controller | Init | GET | /FV10101Controller/Init | 先物約定入力 初期表示 | FV10101Service | - |
+| FV10101 | FV10101Controller | Search | POST | /FV10101Controller/Search | 先物約定入力 検索 | FV10101Service | FV10101.Search.Select |
+| FV10101 | FV10101Controller | UpdateDelete | POST | /FV10101Controller/UpdateDelete | 先物約定入力 更新/削除 | FV10101Service | FV10101.Update.* |
+| FV40101 | FV40101Controller | Init | GET | /FV40101Controller/Init | Section IDマスタ 初期表示 | FV40101Service | - |
+
+**テーブル定義表（Markdown）:**
+| カラム名 | 型 | NULL | デフォルト | 説明 |
+|---------|-----|------|-----------|------|
+| SectionID | VARCHAR | NOT NULL | - | セクションID（主キー） |
+| CommodityCd | VARCHAR | NOT NULL | - | 商品コード |
+| MarketCd | VARCHAR | NOT NULL | - | 市場コード |
+| TradeDate | DATETIME | NOT NULL | - | 取引日 |
+| RowVersion | BINARY | NOT NULL | - | 楽観的排他制御用バージョン |
+
+**画面遷移図（Mermaid）:**
+```mermaid
+flowchart TD
+    Login[""ログイン\nFV00001/FV00011/FV00021""] --> CommoditySelection[""商品選択\nFV00101""]
+    CommoditySelection --> Menu[""メニュー\nFV00201""]
+    Menu --> FuturesInput[""先物約定入力\nFV10101 ModeSelect""]
+    Menu --> OptionsInput[""オプション約定入力\nFV20102 ModeSelect""]
+    Menu --> MasterEntry[""マスタメンテナンス\nFV401xx ModeSelect""]
+    Menu --> FuturesOutput[""先物帳票出力\nFV501xx""]
+    Menu --> OptionsOutput[""オプション帳票出力\nFV601xx""]
+    FuturesInput --> FuturesInputData[""先物約定入力\nFV10102 Data""]
+    OptionsInput --> OptionsInputData[""オプション約定入力\nFV20102 Data""]
+    MasterEntry --> MasterEntryData[""マスタメンテナンス\nFV401xx Data""]
+    FuturesInputData -->|""SelectWin""| SelectWinPopup[""汎用マスタ選択\nSelectWinController""]
+```
+
+**バッチ一覧表（Markdown）:**
+| バッチID | バッチ名 | IBatchService実装 | 対応SP | 入力 | 出力 | 概要 |
+|---------|---------|------------------|--------|------|------|------|
+| FV8010 | システム日付更新 | FV8010BatchService | P_CurrentSystemDate | BasicParm_Mas | BasicParm_Mas | 日次開始/終了時のシステム日付更新
+
+## アドバイスとポイント
+
+### 効率的な調査のために
+
+- **実行時の可観測性を最初に確認する**: ログ、トレース、メトリクスから実際に使用されているエンドポイントや処理を特定すると、調査の優先順位を決めやすい
+- **既存ドキュメントを最初に確認する**: README、docs、Wikiなどに有用な情報がある場合がある。ただし、古い情報の可能性があるため、コードと照合する
+- **エントリーポイントから追跡する**: コントローラー、バッチジョブなどのエントリーポイントから処理を追跡すると、システムの動作を理解しやすい
+- **静的解析ツールを活用する**: IntelliJ IDEA、SonarQube、Understandなどのツールを使用すると、コールグラフ、依存関係、コード品質を効率的に分析できる
+- **データベースツールを活用する**: DBeaver、IntelliJ IDEA、SchemaSpyなどを使用すると、ER図を自動生成できる
+- **実行環境にアクセスできる場合は動的解析を行う**: アプリケーションを実際に実行し、ログ、トレース、プロファイラーを使用して動作を確認する
+- **オフライン代替パスを常に用意する**: 実行環境やデータベースにアクセスできない場合でも、ソースコード解析のみで最小限の成果物を作成できるようにする
+- **自動化できる部分は自動化する**: コマンドラインツール、スクリプトを使用して、エンドポイント抽出、依存関係分析、設定ファイル検索などを自動化する
+- **Doc-as-Codeを実践する**: ドキュメントをMarkdownで記述し、Gitで管理し、PRでレビューし、CIでリンク切れやMermaid構文をチェックする
+  - GitHub Actions例: `markdown-link-check`でリンク切れチェック、`@mermaid-js/mermaid-cli`でMermaid構文検証
+  - AWS CodeBuild例: buildspecで`npm install -g markdown-link-check @mermaid-js/mermaid-cli`を実行し、`markdown-link-check docs/**/*.md`と`mmdc --version`でバリデーション
+
+### コード理解のために
+
+- **レイヤーアーキテクチャを意識する**: Controller、Service、Repository、Utilなどのレイヤーを意識して、責務を理解する
+- **共通処理を先に理解する**: 認証、例外ハンドリング、トランザクション管理などの共通処理を先に理解すると、個別の機能を理解しやすい
+- **ビジネスロジックの所在を特定する**: ビジネスロジックがどこに実装されているか（Service、Controller、Utilなど）を特定する
+- **条件分岐に注目する**: if文、switch文、三項演算子などの条件分岐は、業務ルールが隠れている可能性が高い
+- **デフォルト値、フォールバック処理に注目する**: デフォルト値やフォールバック処理に、暗黙の業務ルールが含まれている場合がある
+
+### データモデル理解のために
+
+- **外部キー制約を確認する**: 外部キー制約から、テーブル間のリレーションを理解する
+- **インデックスを確認する**: インデックスから、よく使用されるクエリパターンを推測する
+- **トリガー、ストアドプロシージャを確認する**: データベース側にビジネスロジックが実装されている場合がある
+- **カラム名、テーブル名から業務を推測する**: 命名規則から、業務ドメインを推測する
+
+### ドキュメント作成のために
+
+- **図を活用する**: テキストだけでなく、図を使用すると理解しやすい
+- **Mermaidを活用する**: MermaidはMarkdown内に記述でき、バージョン管理しやすい
+- **具体例を含める**: 抽象的な説明だけでなく、具体的なコード例、データ例を含める
+- **課題を明記する**: 理解できなかった箇所、不明な箇所は正直に記載する
+
+### 注意すべきパターン
+
+- **循環依存**: モジュール間の循環依存は、リファクタリングの障害となる。発見したら記録する
+- **レイヤー違反**: ControllerからRepositoryを直接呼び出すなど、レイヤーを飛び越えた呼び出しは問題の兆候
+- **God Class/God Method**: 1つのクラス/メソッドに多くの責務が集中している場合、リファクタリング候補
+- **重複コード**: 同じようなコードが複数箇所にある場合、共通化の機会
+- **マジックナンバー/マジックストリング**: ハードコードされた数値や文字列は、業務ルールが隠れている可能性
+- **コメントアウトされたコード**: 古いロジック、廃止された機能の痕跡。履歴を理解する手がかり
+
+### 時間管理
+
+- **MUST成果物を優先する**: 時間が限られている場合、MUST成果物を優先し、SHOULD成果物は後回しにする
+- **完璧を目指さない**: すべてを完璧に理解する必要はない。重要な部分を優先し、不明な箇所は記録しておく
+- **段階的に詳細化する**: 最初は全体像を把握し、その後、重要な部分を詳細化する
+
+## 禁止事項
+
+- **推測だけで記述しない**: コードやデータベースを確認せずに、推測だけでドキュメントを作成しない。不明な場合は「不明」と記載する
+- **古いドキュメントをそのまま信用しない**: 既存のドキュメントが古い可能性があるため、必ずコードと照合する
+- **個人情報を含めない**: サンプルデータを抽出する際、個人情報（氏名、メールアドレス、電話番号など）を含めない
+- **本番環境を直接操作しない**: 調査のために本番環境のデータを変更したり、本番環境で実験的なコードを実行したりしない
+- **セキュリティ情報を平文で記載しない**: パスワード、APIキー、秘密鍵などのセキュリティ情報をドキュメントに平文で記載しない","published","team","org-f0aabefe9bcb4ccb994e4469608a3921","2026-04-20T03:49:22.461068Z","2026-04-20T03:49:22.461068Z","","","","","""!five"""
+"playbook-f8b0b6f4e81347f0b9faf4164dc01163","Excelファイルをマークダウンに変換","# Excelファイルをマークダウンに変換するプレイブック  
+  
+## Overview  
+Excelファイル（複数シートで構成）の内容を読み取り、構造化されたマークダウンファイルに変換する。ドキュメント全体の概要と、各シートの内容をセクションごとに整理して出力する。シート内の画像（図やチャート）は可能な限りMermaid形式に変換し、変換困難な場合は画像ファイルとして参照する。  
+  
+## What's Needed From User  
+- 変換対象のExcelファイルのパス（リポジトリ内の相対パスまたは絶対パス）  
+- 出力先のマークダウンファイル名（任意、指定がなければExcelファイル名から自動生成）  
+  
+## Procedure  
+  
+1. Excelファイルの存在を確認する  
+   - 指定されたパスにファイルが存在することを確認  
+   - ファイルが見つからない場合はユーザーに報告  
+  
+2. 必要なPythonライブラリをインストールする  
+   - `pip install openpyxl pandas pillow pdf2image`を実行  
+   - 画面設計書（DrawingML図形を含むExcel）を変換する場合は、追加で以下をインストール:  
+     - `sudo apt-get install -y libreoffice-calc poppler-utils`  
+  
+3. Excelファイルのシート構造を解析する  
+   - openpyxlで`load_workbook(data_only=True)`を使用してワークブックを開く（数式セルの計算結果を取得するため）  
+   - 全シート名を取得し、各シートの行数・列数・データ有無を確認  
+   - **【重要】非表示シートを除外する**：`worksheet.sheet_state`が`'hidden'`または`'veryHidden'`のシートは変換対象から除外する  
+     ```python  
+     # 非表示シートの判定  
+     for sheet_name in wb.sheetnames:  
+         ws = wb[sheet_name]  
+         if ws.sheet_state in ('hidden', 'veryHidden'):  
+             continue  # 非表示シートはスキップ  
+     ```  
+  
+4. 画像保存用フォルダを作成する  
+   - 出力先マークダウンファイルと同じディレクトリに`images/`フォルダを作成  
+  
+5. 概要セクションを作成する  
+   - 以下の優先順位でシートから情報を抽出：  
+     1. 表紙シート → ドキュメント名・バージョン  
+     2. プロジェクト概要シート → 目的・背景  
+     3. 機能要件一覧 → 主要機能の概要  
+   - 概要は以下の形式で記載（**各項目の間に空行を入れること**。マークダウンでは空行がないと同じ段落として扱われ、改行が表示されない）：  
+     ```  
+     # 概要  
+  
+     **ドキュメント名**: [表紙から抽出]  
+  
+     **目的**: [プロジェクト概要から抽出]  
+  
+     **構成**: 本ドキュメントは以下のセクションで構成されています。  
+  
+     - [シート名一覧を箇条書き]  
+     ```  
+  
+6. 各シートの内容をマークダウン形式に変換する  
+   - シートごとに`# シート名`の見出しを作成（シート名の番号プレフィックスはそのまま維持）  
+   - 変換規則：  
+     - **表データ**: 連続する非空セル領域をマークダウンテーブルに変換  
+     - **ヘッダー行の検出**: 結合セルで構成された行（全セルが同じ値の行）はヘッダーとして使用しない。実際のデータヘッダー行（各列で異なる値を持つ行）を検出してヘッダーとして使用する  
+     - **セル結合**: 結合セルを適切に処理する（詳細は「結合セルの処理」セクション参照）  
+     - **空白セル**: 空文字のまま出力。完全に空の行・列はトリムして表の外枠を決定  
+     - **数式セル**: `data_only=True`で計算結果を取得。取得できない場合は数式文字列を出力し`[数式]`と注記  
+     - **複数テーブル**: 2行以上の空行で区切られた領域を別テーブルとして扱う  
+     - **画像・図形**: シート内の画像を抽出してPNG形式で保存し、マークダウンで参照（詳細は手順7参照）  
+     - **セル文字列の正規化**: 各セルの値をマークダウンテーブルに出力する前に、必ず以下の正規化処理を適用する（詳細は手順6a参照）  
+     - **【重要】説明文・タイトル等のテキスト**: シート内の説明文、セクションタイトル、見出しなどのテキストは、**必ずExcelセルから動的に読み取って出力する**。デバッグ時に確認した値や、目視で確認した内容をハードコーディングしてはならない  
+     - **階層的テキスト（アウトライン形式）の検出と変換**: 以下の条件を満たす領域は、表データではなく階層的テキストとして扱う:  
+       - 領域内のセルの大半（70%以上）が空である（疎な行列）  
+       - 各行に非空セルが1〜2個しかない  
+       - 非空セルの列位置が行ごとに異なる（インデントパターン）  
+       - テキストに階層マーカー（数字+ピリオド、(1)(2)、①②、a. b. 等）を含む  
+  
+       **変換方法**: 各行を独立した1行として出力し、列位置に応じたインデントを付与する。マークダウンテーブルには変換しない。  
+       - 列位置からインデントレベルを算出する（例: A列=レベル0、B列=レベル1、C列=レベル2...）  
+       - 各インデントレベルに対して半角スペース4つを付与する  
+       - 同一行に複数の非空セルがある場合はスペースで結合する  
+  
+       **出力例**:  
+       元のExcel:  
+       行1 A列: 3．機能  
+       行2 B列: (1) 新規登録  
+       行3 C列: ① 新規登録指示 【Mode Select画面】  
+       行4 D列: a. ［New］を指示する。  
+  
+       変換後Markdown:  
+       ```  
+       3．機能  
+           (1) 新規登録  
+               ① 新規登録指示 【Mode Select画面】  
+                   a. ［New］を指示する。  
+       ```  
+  
+       **実装例**:  
+       ```python  
+       def is_hierarchical_text(ws, min_row, max_row, min_col, max_col):  
+           """"""領域が階層的テキストかどうかを判定する""""""  
+           total_cells = (max_row - min_row + 1) * (max_col - min_col + 1)  
+           if total_cells == 0:  
+               return False  
+           non_empty_cells = 0  
+           rows_with_many_cells = 0  
+           for row_idx in range(min_row, max_row + 1):  
+               non_empty_in_row = 0  
+               for col_idx in range(min_col, max_col + 1):  
+                   val = ws.cell(row_idx, col_idx).value  
+                   if val is not None and str(val).strip():  
+                       non_empty_cells += 1  
+                       non_empty_in_row += 1  
+               if non_empty_in_row > 2:  
+                   rows_with_many_cells += 1  
+           sparsity = 1 - (non_empty_cells / total_cells)  
+           total_rows = max_row - min_row + 1  
+           # 疎な行列で、かつ大半の行が1〜2セルしか使っていない  
+           return sparsity >= 0.7 and rows_with_many_cells / total_rows < 0.3  
+  
+       def convert_hierarchical_text(ws, min_row, max_row, min_col, max_col):  
+           """"""階層的テキストをインデント付きテキストに変換する""""""  
+           lines = []  
+           for row_idx in range(min_row, max_row + 1):  
+               row_texts = []  
+               first_col = None  
+               for col_idx in range(min_col, max_col + 1):  
+                   cell = ws.cell(row_idx, col_idx)  
+                   val = get_cell_value_excluding_strikethrough(cell)  
+                   val = sanitize_cell_text(val)  
+                   if val.strip():  
+                       if first_col is None:  
+                           first_col = col_idx  
+                       row_texts.append(val.strip())  
+               if row_texts and first_col is not None:  
+                   indent_level = first_col - min_col  
+                   indent = ""    "" * indent_level  # 4スペース × レベル  
+                   lines.append(f""{indent}{' '.join(row_texts)}"")  
+           return ""\n"".join(lines)  
+       ```  
+  
+6a. **【必須】セル文字列の正規化処理を適用する**  
+   - すべてのセル値に対して、以下の順序で正規化処理を実行する：  
+     1. `None`の場合は空文字に変換  
+     2. 改行コードを統一（`\r\n` → `\n`、`\r` → `\n`）  
+     3. **改行を`<br>`に置換**（`\n` → `<br>`）  
+     4. パイプ文字をエスケープ（`|` → `\|`）  
+   - 実装例：  
+     ```python  
+     def sanitize_cell_text(s) -> str:  
+         if s is None:  
+             return """"  
+         s = str(s)  
+         s = s.replace(""\r\n"", ""\n"").replace(""\r"", ""\n"")  
+         s = s.replace(""\n"", ""<br>"")  
+         s = s.replace(""|"", ""\\|"")  
+         return s  
+     ```  
+   - **この正規化処理は省略不可**。すべてのセル値に必ず適用すること  
+  
+6b. **【必須】打消し線が適用されたテキストを除外する**  
+   - セルの値を取得する際、打消し線（取り消し線）が適用されているテキストは出力しない  
+   - openpyxlでは`cell.font.strike`が`True`の場合、そのセル全体に打消し線が適用されている  
+   - **セル全体に打消し線が適用されている場合**：そのセルの値を空文字として扱う  
+   - **リッチテキスト（部分的な書式）の場合**：`cell.value`がプレーンテキストでない場合、各ランの書式を確認し、打消し線が適用されている部分のみ除外する  
+   - 実装例：  
+     ```python  
+     def get_cell_value_excluding_strikethrough(cell):  
+         # セル全体に打消し線が適用されている場合  
+         if cell.font and cell.font.strike:  
+             return """"  
+  
+         # 通常のセル値を返す  
+         return cell.value  
+     ```  
+   - **この処理は省略不可**。打消し線テキストは「削除予定」や「無効」を意味することが多いため、Markdownに含めない  
+  
+7. シート内の画像を抽出して保存する  
+   - openpyxlで`worksheet._images`から画像オブジェクトを取得  
+   - 各画像を`images/{シート名}.png`として保存（複数画像がある場合は`{シート名}_1.png`, `{シート名}_2.png`...）  
+   - **画像一覧を作成**：抽出した画像のリスト（シート名、連番、ファイル名）を記録する  
+   - 画像がないシートでは何も出力しない  
+  
+7-1. **【画面設計書の場合】視覚情報を画像として取得・分析する**  
+  
+   以下の条件に該当するシートが存在する場合、このステップを実施する:  
+   - シート名に「画面レイアウト」「画面遷移図」「画面デザイン」「レイアウト」「遷移図」を含むシート  
+   - 手順7で`worksheet._images`から画像が取得できなかったが、DrawingML図形が含まれていると推測されるシート  
+  
+   これらのシートはDrawingML図形や埋め込み画像を含むため、openpyxlのセル値読み取りだけでは不十分。以下の2つの方法を併用して視覚情報を取得する。  
+  
+#### 方法A: Excelのzip構造から埋め込み画像を直接抽出する  
+  
+   Excel（.xlsx）はzip形式であり、`xl/media/` 配下に埋め込み画像が格納されている。これらを直接抽出すると元解像度の高画質画像が得られる:  
+  
+   ```python  
+   import zipfile, os  
+   os.makedirs('/tmp/design_export/embedded', exist_ok=True)  
+   with zipfile.ZipFile('asis-docs/【FIVE】02-02-XXXX_画面名.xlsx') as z:  
+       media_files = [f for f in z.namelist() if f.startswith('xl/media/')]  
+       for f in media_files:  
+           z.extract(f, '/tmp/design_export/embedded')  
+           print(f'Extracted: {f}')  
+   ```  
+  
+   抽出された画像をRead toolで確認し、画面レイアウトや画面デザインに該当する画像を特定する。これらは設計者が貼り付けた画面キャプチャやモックアップであり、**色味・フォント・ボタンスタイル・背景色などのビジュアル情報の正確な参照元**となる。  
+  
+#### 方法B: LibreOffice headlessでシート全体を画像化する  
+  
+   DrawingML図形とセルレイアウトの位置関係を把握するため、シート全体も画像化する:  
+  
+   ```bash  
+   # 1. 必要パッケージのインストール（手順2で未実施の場合）  
+   sudo apt-get install -y libreoffice-calc poppler-utils  
+   pip install Pillow pdf2image openpyxl  
+  
+   # 2. 元のExcelファイルを直接PDF変換（openpyxlで分割してからの変換は不可。図形が消える）  
+   libreoffice --headless --calc --convert-to pdf:calc_pdf_Export --outdir /tmp/design_export ""asis-docs/【FIVE】02-02-XXXX_画面名.xlsx""  
+  
+   # 3. PDF→PNG変換（LibreOfficeは元ファイル名を保持してPDFを出力する）  
+   python3 -c ""  
+   import glob  
+   from pdf2image import convert_from_path  
+   import os  
+   os.makedirs('/tmp/design_export/pages', exist_ok=True)  
+   pdf_path = glob.glob('/tmp/design_export/*.pdf')[0]  
+   images = convert_from_path(pdf_path, dpi=200)  
+   for i, img in enumerate(images):  
+       img.save(f'/tmp/design_export/pages/page_{i+1}.png', 'PNG')  
+       print(f'Page {i+1}: {img.size}')  
+   ""  
+   ```  
+  
+   重要: 必ず**元のExcelファイルに対してLibreOffice変換**すること。openpyxlでシート分割してから変換するとDrawingML図形が失われる。  
+  
+#### 抽出画像の統合  
+  
+   方法A・Bで取得した画像のうち、マークダウンから参照する画像は手順4で作成した`images/`フォルダにコピーする:  
+   - 方法Aで抽出した画像: `images/{シート名}_embedded_{連番}.png`  
+   - 方法Bで生成したページ画像: `images/{シート名}_page_{ページ番号}.png`  
+  
+#### 画像からのビジュアル情報分析  
+  
+   方法A・Bで取得した画像をRead toolで確認する際、以下の視覚的要素を**明示的に読み取り・記録**すること:  
+  
+   - **カラースキーム**: ヘッダー背景色、ラベル文字色、ボタン背景色/文字色、テーブルヘッダー色、セクション区切り色  
+   - **ボタンスタイル**: 背景色、文字色、枠線の有無と色、角丸の有無、配置（左寄せ/右寄せ/等間隔）  
+   - **テーブルスタイル**: ヘッダー行の背景色と文字色、セル罫線の色、選択行のハイライト色  
+   - **フォントと装飾**: ラベルの太字/通常、フォントサイズの大小関係  
+   - **レイアウト配置**: 各エリアの上下左右の配置順序、要素間のスペーシング  
+   - **要素の整列関係**: フォーム入力部品（テキストボックス、ドロップダウン等）が縦方向に揃っているか確認する。画面設計規約が存在する場合は§4.2.1「複数のフィールドを縦に並べる場合、右側よりで位置を揃える」に基づき、同じ列の入力ボックス開始位置が統一されているかを画像から読み取り記録する  
+   - **ラベル表記パターン**: 必須マーク（`*`）・コロン（`:`）の有無と順序を正確に読み取る（例: `Broker * :`）。設計書の表記を可能な限り忠実に再現すること。ただしCSSの制約等（例: `::after`疑似要素で`* :`を一括出力すると`color`がコロンにも適用される）によりビジュアル上の差異が不可避な場合は、PRコメントに差異の内容と技術的理由を明記すること  
+  
+   読み取った情報は手順8の出力マークダウンファイルに「ビジュアルスタイル」セクションとして記録する。  
+  
+#### 画面構造定義の抽出（必須）  
+  
+   ワイヤーフレーム画像から以下の構造情報を読み取り、出力マークダウンファイルの「画面構造定義」セクションに記録する:  
+  
+   1. **セクション構成**: ワイヤーフレームに実際に存在するUIセクションを列挙する。設計書の「【ヘッダ部】」「【Data部】」等の文書分類ラベルはUI要素ではないため、そのままUIに表示しないこと。ワイヤーフレーム上に実際に描かれているセクション区切り（テキスト＋水平線、帯等）のみを実装する  
+   2. **各セクションの表示形式**: ヘッダ部が「ラベル : 値」のテキスト横並びか、ボックス形式か、グリッド形式かをワイヤーフレームから判断する  
+   3. **各行のフィールド配置**: 入力エリアの各行に何項目が横に並ぶかを数え、行ごとのフィールド配置表を作成する（例: 行1: Broker, A/C No., Group, Market → 4項目横並び）  
+   4. **グリッド列定義**: 上記のフィールド配置から必要なグリッド列数を決定する（例: 1行4項目ならラベル+値×4組=8カラムグリッド、検索条件部が2項目なら4カラムグリッド）  
+   5. **検索結果テーブル（一覧画面の場合）**: カラム名・カラム順序・カラム幅の比率をワイヤーフレームから読み取る  
+   6. **ボタン配置**: ボタンエリアのボタン名・配置順序（左寄せ/右寄せ/中央/等間隔）を確認する  
+  
+7a. **【必須】各画像に対してMermaid形式への変換を試みる**  
+   - **この手順は省略不可**。画像が1つでも存在する場合、必ず実行すること  
+   - **対象画像**: 手順7で`worksheet._images`から抽出した画像、および手順7-1で取得した画像（`images/`フォルダ内の全画像）  
+   - 各画像に対して以下の手順を実行する：  
+     1. 保存した画像ファイルを開いて内容を確認する  
+     2. 図の種類を判定する（フローチャート、シーケンス図、ER図、状態遷移図、構成図など）  
+     3. **【重要】元図のレイアウト情報を観察・記録する**（下記参照）  
+     4. 図中のノード、矢印、グルーピング、ラベルを読み取る  
+     5. レイアウト情報に基づいて適切なMermaid記法でコードを生成する  
+   - **【重要】元図のレイアウト再現のための観察項目**：  
+     - **(a) 全体の流れ方向**: 横にレーンが並ぶ → `LR`、縦に工程が流れる → `TD`  
+     - **(b) 主要な列/段の構成**: 例「左=ユーザー、中央=AWS、右=データセンター」  
+     - **(c) 囲み枠（グループ）の階層**: 枠線で囲われている単位を特定  
+     - **(d) 枠内の要素の並び順**: 上→下、左→右の順序を記録  
+   - **レイアウト再現のためのMermaid記述ルール**：  
+     - **方向の固定**: 原図の主方向に合わせて`flowchart LR`または`flowchart TD`を選択  
+     - **グルーピング**: 枠線で囲われた単位は必ず`subgraph`で表現。入れ子の枠は入れ子の`subgraph`で表現  
+     - **ノードIDの命名**: ラベルから決定論的にIDを作成（例：`aws_id_mgmt`, `dc_user_db`）。ランダムなIDにしない  
+     - **記述順序**: 原図の読み順（左→右、上→下）でノードを宣言し、エッジも同じ順序で記述  
+   - **図の種類とMermaid記法の対応**：  
+     - 構成図/ブロック図/データフロー → `flowchart LR`または`flowchart TD`（subgraphでグルーピング）  
+     - 時系列の相互作用 → `sequenceDiagram`  
+     - ER図 → `erDiagram`  
+     - 状態遷移図 → `stateDiagram-v2`  
+     - クラス図 → `classDiagram`  
+     - ガントチャート/工程表 → `gantt`  
+     - 円グラフ → `pie`  
+   - **Mermaid記法の注意点**：  
+     - 日本語ラベルは`nodeId[""表示名""]`の形式で記述する  
+     - 特殊文字（括弧、記号など）を含むラベルは必ずダブルクォートで囲む  
+  
+7b. **【必須】Mermaid変換結果をマークダウンに埋め込む**  
+   - 各画像について、以下のいずれかを必ず出力する：  
+     - **(A) Mermaid変換成功の場合**：` ```mermaid ... ``` `形式でコードを埋め込む  
+     - **(B) Mermaid変換不可の場合**：画像参照 + **フォールバック理由を必ず明記**  
+       ```markdown  
+       ![シート名](images/シート名.png)  
+  
+       > Mermaid化不可: [理由を記載]（例：写真のため / 文字が判読不能 / 複雑すぎる図）  
+       ```  
+   - **フォールバック理由の明記は必須**。理由なしで画像参照のみを出力してはならない  
+   - 画像参照またはMermaidコードの前後には空行を入れる  
+  
+8. マークダウンファイルを出力する  
+   - UTF-8エンコーディングで保存  
+   - 構造（**概要セクションの各項目の間には必ず空行を入れること**）：  
+     ```  
+     # 概要  
+  
+     **ドキュメント名**: [表紙から抽出]  
+  
+     **目的**: [プロジェクト概要から抽出]  
+  
+     **構成**: 本ドキュメントは以下のセクションで構成されています。  
+  
+     - [シート名一覧を箇条書き]  
+  
+     # シート1名  
+  
+     | ヘッダ1 | ヘッダ2 | ヘッダ3 |  
+     | --- | --- | --- |  
+     | データ1 | データ2 | データ3 |  
+  
+     # シート2名  
+  
+     | ヘッダ1 | ヘッダ2 |  
+     | --- | --- |  
+     | データ1 | データ2 |  
+  
+  
+     ![シート2名](images/シート2名.png)  
+  
+     ...  
+     ```  
+  
+9. 出力内容を検証する  
+   - 全シート分の`# シート名`見出しが存在することを確認  
+   - テーブルの各行で`|`の数が揃っていることを確認  
+   - 文字化けがないことを確認  
+   - 画像ファイルが正しく保存され、マークダウンから参照できることを確認  
+- **【必須】概要セクションの改行チェック**：概要セクションの各項目（ドキュメント名、目的、構成）の間に空行があることを確認。空行がないとマークダウン表示時に改行されず、同じ行に表示されてしまう  
+   - **【必須】テーブル行の改行チェック**：マークダウンテーブルの各行が1行で完結していることを確認（生の改行コード`\n`や`\r`が残っていないこと）  
+   - **【必須】`<br>`変換チェック**：元のExcelで改行を含むセルがある場合、出力マークダウンで`<br>`に正しく変換されていることを確認  
+   - **【必須】Mermaid変換チェック**：`images/`フォルダに画像がある場合、各画像について以下のいずれかが出力されていることを確認：  
+     - (A) ` ```mermaid` ブロックが存在する  
+     - (B) 画像参照の直後に `> Mermaid化不可:` の理由が記載されている  
+   - 画像があるのに(A)も(B)もない場合は、手順7a/7bが未実施のため、戻って実行すること  
+   - **【必須】テキスト完全性チェック**：Excelの説明文やタイトルが途中で切れていないことを確認。特に長いテキストを含むセルについて、元のExcelと出力マークダウンを比較し、全文が正しく出力されていることを検証する  
+   - **【画面設計書の場合】視覚情報チェック**：画面レイアウト・画面遷移図・画面デザインのシートについて、DrawingML図形が画像として抽出され、マークダウンに含まれていることを確認する。手順7-1を実施した場合、「ビジュアルスタイル」セクションと「画面構造定義」セクションが出力マークダウンに存在することを確認する  
+   - **【必須】階層的テキストの改行チェック**：元のExcelで複数行にわたる階層的テキスト（番号付きリスト、手順説明等）がある場合、出力マークダウンで各行が独立した行として出力され、インデントが保持されていることを確認する。1行に結合されていないことを確認する  
+  
+10. 成果物をユーザーに報告し、PRを作成するか確認する  
+  
+## Specifications  
+  
+### 出力フォーマット  
+- 出力ファイルはUTF-8エンコーディング  
+- 各シートは`# シート名`の見出しで区切る（見出しレベルは`#`1つ）  
+- シート名に番号プレフィックス（例：`00_`, `01_`）がある場合はそのまま維持  
+- 見出しの前後には空行を入れる  
+  
+### テーブルフォーマット  
+- 表形式データはマークダウンテーブル（`|`区切り）で表現  
+- ヘッダー行の直後に`| --- | --- | ... |`のセパレータ行を入れる  
+- **ヘッダー行の検出**: 結合セルで構成された行（全セルが同じ値の行）はヘッダーとして使用しない。実際のデータヘッダー行（各列で異なる値を持つ行）を検出してヘッダーとして使用する  
+- セル内の`|`は`\|`にエスケープ  
+- セル内の改行は`<br>`に置換  
+- 空のセルは空文字のまま出力  
+- 複数テーブルがある場合は空行で区切る  
+  
+### 画像フォーマット  
+- 画像は`images/`フォルダにPNG形式で保存  
+- ファイル名は`{シート名}.png`（複数画像の場合は`{シート名}_1.png`, `{シート名}_2.png`...）  
+- **手順7-1で取得した画像**: `{シート名}_embedded_{連番}.png`（方法A）、`{シート名}_page_{ページ番号}.png`（方法B）  
+- **Mermaid変換**：図やチャートの画像は**必ずMermaid形式への変換を試みる**（試行は必須、失敗は許容）  
+  - 成功条件：可能な限り完全再現を目指す。最低条件として「読んで意味を理解できる」情報があれば可  
+  - **レイアウト再現の目標**：ピクセル単位の完全一致は不要だが、以下の構造的一貫性を目指す  
+    - (A) グルーピング（subgraphの分け方・階層）が元図と一致  
+    - (B) 全体の流れ方向（LR/TD）とレーン構造が元図と一致  
+    - (C) ノード名・関係（エッジ）が元図と一致  
+    - (D) 同一グループ内の並び順が概ね元図と一致  
+  - Mermaidコードは` ```mermaid ... ``` `形式でマークダウンに埋め込む  
+  - 日本語ラベルは`nodeId[""表示名""]`の形式で記述  
+- **フォールバック**：Mermaid変換が困難な場合は画像参照 + **フォールバック理由を必ず明記**  
+  - 形式：`![{シート名}](images/{シート名}.png)` の直後に `> Mermaid化不可: [理由]`  
+  - 理由なしで画像参照のみを出力してはならない  
+- 画像参照またはMermaidコードの前後には空行を入れる  
+  
+### 非表示シートの処理  
+- **非表示シートは変換対象から除外する**  
+- `worksheet.sheet_state`が`'hidden'`または`'veryHidden'`のシートは処理しない  
+- 概要セクションのシート一覧にも非表示シートは含めない  
+  
+### 打消し線テキストの処理  
+- **打消し線（取り消し線）が適用されたテキストはMarkdownに出力しない**  
+- セル全体に打消し線が適用されている場合、そのセルは空として扱う  
+- 打消し線テキストは「削除予定」「無効」「廃止」などを意味することが多いため、最終出力から除外する  
+  
+### その他  
+- 空のシートは「データなし」と記載  
+- シート名の特殊文字（`#`、改行）は除去、連続スペースは1つに圧縮  
+- 検証：シート数分の見出しが存在し、テーブルの列数が各行で一致すること  
+  
+## 結合セルの処理  
+  
+Excelファイルには結合セルが含まれている場合がある。マークダウンテーブルは結合セルをサポートしないため、以下の方法で適切に変換する。  
+  
+### 表紙シートの特別処理  
+  
+表紙シート（シート名が「表紙」、「Cover」など）は、タイトルを大きく表示するために巨大な結合セルを使用することが多い。このようなシートはテーブル形式ではなく、以下の形式で出力する：  
+  
+**判定条件**（いずれかに該当）：  
+- シート名が「表紙」「Cover」「カバー」を含む  
+- シート先頭に巨大な結合セル（表の幅の50%以上を占める）があり、その下にキー・バリュー形式のメタ情報（バージョン、作成日、作成者など）がある  
+  
+**出力形式**：  
+```markdown  
+# 表紙  
+  
+**全国大会申込管理 システム要件定義書**  
+  
+| 項目 | 値 |  
+| --- | --- |  
+| バージョン | 1.0 |  
+| 作成日 | 2025/12/15 |  
+| 作成者 | 妹尾 周作 |  
+| 機密区分 | Internal |  
+```  
+  
+- タイトル（巨大結合セルの値）は太字（`**タイトル**`）で1回だけ出力  
+- メタ情報は2列のキー・バリューテーブルとして出力  
+- 同じ値が繰り返し表示されるテーブルは出力しない  
+  
+### 巨大結合セルの処理  
+  
+データ表内でも、表の幅の50%以上を占める巨大な結合セルは「レイアウト用」と判断し、以下のように処理する：  
+  
+- **巨大結合セルの値は1回だけ出力**（全セルに展開しない）  
+- 出力方法：テーブルの前に太字または見出しとして出力  
+- 例：A1:G3が結合されている場合、テーブルの前に`**タイトル**`として出力し、テーブルからは除外  
+  
+### 結合セルの検出  
+```python  
+from openpyxl.utils import range_boundaries  
+  
+# 結合セル範囲を取得  
+merged_ranges = list(ws.merged_cells.ranges)  
+  
+# 各セルが結合セルの一部かどうかを判定する関数  
+def get_merged_cell_value(ws, row, col, merged_ranges):  
+    for merged_range in merged_ranges:  
+        min_col, min_row, max_col, max_row = range_boundaries(str(merged_range))  
+        if min_row <= row <= max_row and min_col <= col <= max_col:  
+            # 結合範囲の左上セルの値を返す  
+            return ws.cell(min_row, min_col).value  
+    return ws.cell(row, col).value  
+```  
+  
+### 横方向の結合セル（同一行内）  
+- 結合範囲の左上セルの値を、結合されたすべての列に展開する  
+- 例：A1:C1が結合されている場合、A1の値をA1、B1、C1すべてに出力  
+  
+### 縦方向の結合セル（同一列内）  
+- 結合範囲の左上セルの値を、結合されたすべての行に展開する  
+- 例：A1:A3が結合されている場合、A1の値をA1、A2、A3すべてに出力  
+- これにより、マークダウンテーブルの各行で同じ値が繰り返し表示される  
+  
+### 複合結合セル（縦横両方向）  
+- 結合範囲の左上セルの値を、結合されたすべてのセルに展開する  
+- 例：A1:B2が結合されている場合、A1の値をA1、A2、B1、B2すべてに出力  
+  
+### 階層ヘッダーの処理  
+Excelで複数行にわたるヘッダー（階層ヘッダー）がある場合：  
+1. 各ヘッダー行を個別のテーブル行として出力する  
+2. または、ヘッダーを結合して1行にまとめる（例：「親カテゴリ - 子カテゴリ」）  
+3. 複雑な階層構造の場合は、テーブルの前に説明文を追加することを検討  
+  
+### 注意事項  
+- 結合セルの値は必ず左上セルに格納されている。結合範囲内の他のセルは`None`を返す  
+- `ws.merged_cells.ranges`で全結合範囲を事前に取得し、各セル処理時に参照する  
+- 大量の結合セルがある場合はパフォーマンスに注意（結合範囲のルックアップを最適化する）  
+  
+## Advice and Pointers  
+- openpyxlをメインで使用し、pandasは表の一括読み出し補助として使用  
+- 数値・日付は元のExcelの表示形式を尊重  
+- セル内の改行は必ず`<br>`に正規化して出力する（生の改行コードを残さない）  
+- 概要セクションで該当シートが見つからない場合は「N/A」と記載  
+- 画像抽出時、openpyxlの`_images`属性が空の場合は画像なしとして処理  
+- **デバッグ時の文字数制限について**：Excelの構造を調査する際に`str(val)[:30]`のような文字数制限を使用することがあるが、これはあくまで調査・デバッグ目的である。実際の変換処理では、必ず完全なセル値を使用すること  
+  
+## Forbidden Actions  
+- Excelファイルの内容を編集・変更しない  
+- シートの順序を変更しない（元のExcelの順序を維持）  
+- 空白セルを勝手に埋めない  
+- 画像のないシートに画像プレースホルダを出力しない  
+- **テーブルセル内に生の改行コード（`\n`、`\r`、`\r\n`）を残したまま出力しない**（必ず`<br>`に変換すること）  
+- **画像を抽出したらMermaid変換を試みずにスキップしない**（試行は必須、フォールバック時は理由を明記）  
+- **【重要】Excelのセル値をハードコーディングしない**：デバッグや調査時に確認したテキスト（説明文、タイトル、見出しなど）を、変換スクリプト内に直接文字列として書き込んではならない。すべてのテキストは必ずExcelセルから動的に読み取って出力すること。特に、デバッグ時に文字数を制限して表示した値（例：`str(val)[:30]`）をそのまま使用してはならない  
+- **非表示シートの内容をMarkdownに出力しない**：`sheet_state`が`'hidden'`または`'veryHidden'`のシートは変換対象から除外すること  
+- **打消し線が適用されたテキストをMarkdownに出力しない**：`cell.font.strike`が`True`のセルは空として扱うこと  
+- **openpyxlでシート分割してからLibreOffice変換しない**：DrawingML図形が失われるため、必ず元のExcelファイルに対してLibreOffice変換を実行すること  
+- **階層的テキスト（アウトライン形式）を1行に結合して出力しない**：Excelで複数行にわたって記載された階層的テキスト（番号付き手順、機能説明等）は、各行を独立した行として出力すること","published","team","org-f0aabefe9bcb4ccb994e4469608a3921","2026-04-23T08:00:17.475499Z","2026-04-24T02:10:52.443889Z","","","","","""!excel"""
+"playbook-cffbbb8ba64d4cb08259fff926023d13","バッチ実装playbook","playbook/batch-implementation-playbook.md を参照する","published","team","org-f0aabefe9bcb4ccb994e4469608a3921","2026-04-07T08:49:24.900862Z","2026-04-07T08:49:24.900862Z","","","","","""!playbook"""
+"playbook-1fd8a0ac3c21435e8d921ace977d525c","共通系設計書変換","playbook/five-design-conversion-common-playbook.md を参照する","published","team","org-f0aabefe9bcb4ccb994e4469608a3921","2026-06-01T06:03:38.653764Z","2026-06-01T06:03:38.653764Z","","","","","""!k"""

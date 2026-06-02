@@ -1,0 +1,325 @@
+﻿"id","name","body","trigger_description","created_at","created_by_full_name","created_by_id","macro","parent_folder_id","pinned_repo"
+"note-da45a892f7664c4f975a82be9454a5b8","アーキテクチャ構成について","アーキテクチャ構成は以下。必ず参照してから生成すること。
+handbook/ARCHITECTURE_GUIDE.md","when working in repo BSE2-E2-Devin/BSE1-E2-Devin-PoC","2026-02-19T07:10:53.000256Z","asami-ryo","email|696718c55b42682f0a13a8a5","","",""
+"note-0bb1abb39ec341fcac37b68ae41fb90a","ビジネスルールについて","ビジネスルールは以下。必ず参照してから生成すること。
+handbook/PROJECT_OVERVIEW.md","when working in repo BSE2-E2-Devin/BSE1-E2-Devin-PoC","2026-02-19T07:39:30.531162Z","asami-ryo","email|696718c55b42682f0a13a8a5","","",""
+"note-dacc9a4fc19946678a83b4871ec8b1ae","技術規約について","技術規約は以下。必ず参照して生成すること
+handbook/DEVELOPMENT_GUIDE.md
+
+補足: handbook のフォルダ構成は変更されうるため、規約参照は固定パス前提にせず「handbook 配下の最新ドキュメントを読む」運用とする。
+","when working in repo BSE2-E2-Devin/BSE1-E2-Devin-PoC","2026-02-19T07:44:55.558313Z","asami-ryo","email|696718c55b42682f0a13a8a5","","","BSE2-E2-Devin/BSE1-E2-Devin-PoC"
+"note-f045e54dbca448ec9e3057c810485ad9","When creating or updating PRs in the BSE1-E2-Devin-PoC repository or related BSE2-E2-Devin repositories","PRの説明（description）は必ず日本語で記載すること。英語で自動生成された場合でも、日本語に書き直す必要がある。コミットメッセージと同様、PR本文もすべて日本語で統一する。
+","When creating or updating PRs in the BSE1-E2-Devin-PoC repository or related BSE2-E2-Devin repositories","2026-02-19T23:54:10.547499Z","kazuma.kimura","email|698ea0922a96a7c11b5aa413","","",""
+"note-bfcef6174f2c4bad8049cf301c4f2217","GitHubPRテンプレート(エンティティ作成)","PRの書き方はGitHubテンプレートを基本として記載する。
+補足箇所には以下を追加する。
+・アーキテクチャ構成、技術規約、ビジネスルールに準拠している根拠
+・設計書通りに項目、データ型、桁数があっているか簡単に確認できる表","when working in repo BSE2-E2-Devin/BSE1-E2-Devin-PoC
+Devin がこのルールを使用するタイミング：
+-エンティティの作成・修正を実施するとき","2026-02-20T08:32:40.392330Z","asami-ryo","email|696718c55b42682f0a13a8a5","","folder-edf35338da7745acaa175497b05aa70c",""
+"note-cb0057947d5645368c5ecd76b82f8211","When reading or parsing asis-docs/【FIVE】05-02_エンティティ定義.xlsx in the BSE1-E2-Devin-PoC repository","エンティティ定義Excelファイル（asis-docs/【FIVE】05-02_エンティティ定義.xlsx）を読み取る際の注意点:
+
+1. **コード定義表（シート: 05-02-0030）のH列「項目削除」チェック**: H列（修正履歴列）に「項目削除」または「行削除」という文言があるコード項目は、エンティティ生成対象から除外すること。具体的な削除対象は以下の3件:
+   - No.34 InputSectionID（「項目削除」）
+   - No.41 ModeKey（「項目削除」）
+   - No.17 CommUnitPriceRevisedFlag（「行削除」- 重複記載のため削除）
+   H列には属性変更や項目名変更などの修正履歴も記載されているため、「削除」を含む文言を正確に判別する必要がある。
+
+2. **全カラムの網羅的読み取り**: Excelパース時に一部の項目が欠落する可能性がある。読み取り後は仕様書の行数と突き合わせて漏れがないか検証すること。特にPositionTransmitingFlag、PositionTransmitDateTime、PositionTransmitUser等の項目が過去に漏れた実績あり。
+
+3. **読み取り結果はユーザーに表示して確認を取ること**: 仕様書から読み取った内容をそのまま使うのではなく、必ずユーザーに表示して正確性の確認を得てからプロンプトや実装に反映する。
+","When reading or parsing asis-docs/【FIVE】05-02_エンティティ定義.xlsx in the BSE1-E2-Devin-PoC repository","2026-02-26T10:22:50.876329Z","asami-ryo","email|696718c55b42682f0a13a8a5","","",""
+"note-22ecd6cf40414f6b92ca8f2b3dbbb1e8","When working in the BSE1-E2-Devin-PoC repository or related BSE2-E2-Devin repositories","Azure環境の構築コード（Bicep、ARM テンプレート、Terraform 等のインフラストラクチャコード）は、ユーザーから明示的な指示がない限り生成しないこと。アプリケーションコードとインフラコードは別の関心事として扱い、指示されていないインフラコードの自動生成は避ける。
+","When working in the BSE1-E2-Devin-PoC repository or related BSE2-E2-Devin repositories","2026-02-27T06:26:43.464643Z","kondo-naoko","email|698f19022a96a7c11b980b25","","",""
+"note-5eb203e4c25349159b9ce39771bf4552","When creating or modifying GitHub Actions workflows in the BSE1-E2-Devin-PoC repository or related BSE2-E2-Devin repositories","GitHub Actions ワークフローを作成する際、ワークフロー名（`name:` フィールド）および yml ファイル名には環境（DEV / PROD など）を含めること。将来的に複数環境へのデプロイが想定されるため、環境の区別がつくようにする。
+
+例：
+- ファイル名: `deploy-futures-api-dev.yml`（環境ごとにファイルを分ける場合）
+- ワークフロー名: `Deploy futures-api (DEV)` のように環境を明示する
+
+GitHub Secrets の命名も環境プレフィックスを使い分ける方針：
+- 環境固有: `DEV_ACR_LOGIN_SERVER`, `DEV_CONTAINER_APP_NAME_FUTURES_API`, `DEV_CONTAINER_APP_ENV_NAME`
+- 環境共通: `AZURE_CREDENTIALS`, `AZURE_SUBSCRIPTION_ID`, `AZURE_RESOURCE_GROUP`
+- コンテナが増える場合: `DEV_CONTAINER_APP_NAME_MASTER_API` のようにサフィックスで区別
+
+ACR 認証は `AZURE_CREDENTIALS`（サービスプリンシパル）+ `az acr login` で行い、ACR_USERNAME / ACR_PASSWORD は不要（SP に Contributor または AcrPush ロールがあれば十分）。
+","When creating or modifying GitHub Actions workflows in the BSE1-E2-Devin-PoC repository or related BSE2-E2-Devin repositories","2026-03-03T07:49:39.836683Z","kondo-naoko","email|698f19022a96a7c11b980b25","","",""
+"note-66c480f7490d441d9ecd27bbe0a45b88","When implementing features that use the current system date in the BSE1-E2-Devin-PoC repository","システム日（system date）を取得する共通関数は SharedKernel プロジェクトに作成されている。DateTime.UtcNow や DateTime.Now をそのまま使わず、必ずこの共通関数を通してシステム日を取得する。
+","When implementing features that use the current system date in the BSE1-E2-Devin-PoC repository","2026-03-12T11:55:16.835909Z","kondo-naoko","email|698f19022a96a7c11b980b25","","",""
+"note-869af0ffaee94281ac0ca24a9f4d75db","When creating files or documents to deliver to the user in BSE2-E2-Devin/BSE1-E2-Devin-PoC or related repos","ユーザーに添付・ダウンロード用として渡すファイルのファイル名は英字のみ（ASCII文字のみ）にすること。日本語のファイル名は使用しない。
+","When creating files or documents to deliver to the user in BSE2-E2-Devin/BSE1-E2-Devin-PoC or related repos","2026-03-17T01:32:09.071949Z","kazuma.kimura","email|698ea0922a96a7c11b5aa413","","",""
+"note-62e248697ac94ce9bbd22095005c3ba1","GitHubPRテンプレート","【目的】（必須）
+何を実現する PR か
+
+【変更概要】（必須）
+種別（API / UI / 設定変更 etc）
+主な変更ファイル・ディレクトリ
+
+【デプロイ影響】（必須）
+影響する Azure リソース
+※ 影響なしの場合は「なし」と明記すること。空欄にしない。
+
+【実行・確認】
+ローカルビルド / 実行方法（簡潔に）
+確認 URL・エンドポイント（わかれば）
+
+【セキュリティ】
+必要な GitHub Secrets（あれば）
+※ なければ「なし」と明記すること。空欄にしない。
+
+【UI Before / After】
+（UI 変更がある場合のみ。なければ「該当なし」と記載）
+
+【補足】
+（任意）
+エンティティ作成PRの場合は以下を追加する:
+  - アーキテクチャ構成、技術規約、ビジネスルールに準拠している根拠
+  - 設計書通りに項目、データ型、桁数があっているか簡単に確認できる表
+
+■ 運用ルール
+- .github/pull_request_template.md が PR 作成時に自動挿入される。
+  挿入されたテンプレートの各セクション見出し（## 【目的】等）を残したまま内容を記入すること。
+- セクション見出しの削除・独自フォーマットへの書き換えは禁止。
+- 空欄のセクションは「なし」「該当なし」と記載し、空欄のまま残さない。
+- 【目的】【変更概要】【デプロイ影響】は必須項目。","when working in repo BSE2-E2-Devin/BSE1-E2-Devin-PoC
+
+Devin がこのルールを使用するタイミング：
+- PR の説明文を記入するとき
+
+主な内容：
+- 目的、変更概要、デプロイ影響、実行方法、セキュリティ、UI Before/After を記載する","2026-02-19T07:28:32.838137Z","hirayama-tomohiro@mki.co.jp","email|69439d801542d8bc99565a7c","","folder-edf35338da7745acaa175497b05aa70c",""
+"note-c6741b94a2894da9a2a47f0c6abd5f15","GitHubPR・マージ運用","【Devin が実施】
+develop 配下に作業ブランチを作成
+コミット・プッシュ
+PR 作成（.github/pull_request_template.md が自動挿入されるため、
+  全セクションの見出しを残したまま内容を記入する。
+  空欄のセクションは「なし」「該当なし」と記載する。
+  セクション見出しの削除・独自フォーマットへの書き換えは禁止）
+PR 内容に変更概要を記載
+
+【人が実施】
+PR の目的・差分・影響範囲のチェック
+レビュー承認
+develop / main へのマージ
+デプロイ結果の確認
+
+【PR 運用のポイント】
+1 PR = 1 目的（API + UI の同時変更は禁止）
+差分が大きくなる場合は論理的区切りで分割
+不要ファイル（bin / obj / node_modules / .vs など）は含めない","when working in repo BSE2-E2-Devin/BSE1-E2-Devin-PoC
+
+Devin がこのルールを使用するタイミング：
+- 作業ブランチから PR を作成するとき
+
+主な内容：
+- PR テンプレートを使用し、目的・変更概要を記載する
+- 1 PR = 1 目的を徹底する
+- 差分が大きい場合は論理単位で分割する
+
+除外事項：
+- 複数目的（APIとUIなど）を同一 PR に含めない","2026-02-19T07:24:19.256303Z","hirayama-tomohiro@mki.co.jp","email|69439d801542d8bc99565a7c","","folder-edf35338da7745acaa175497b05aa70c",""
+"note-e5b98bbffbbf4a6d9555a9dff89fb422","GitHubコミットルール","【形式】
+Type : 要約
+詳細：詳細内容
+※日本語で記載すること
+※詳細行は省略不可。実装内容のサマリを記載すること
+
+【Type】
+feat：機能追加
+fix：不具合修正
+docs：ドキュメント更新
+refactor：機能変更を伴わないコード構造の改善
+test：テストの追加・修正（プロダクションコード変更なし）
+chore：ビルド設定・CI/CD・依存関係等の保守作業
+
+※上記6つ以外のType（style, perf, build, ci, revert 等）は使用禁止。
+※外部ツール（Azure等）が自動生成するコミットはこの規約の対象外とする。","when working in repo BSE2-E2-Devin/BSE1-E2-Devin-PoC
+
+Devin がこのルールを使用するタイミング：
+- 作業ブランチ上でコミットするとき
+
+前提条件：
+- コミットメッセージは日本語で記載する
+
+主な内容：
+- Type：feat / fix / docs / refactor / test / chore を使用する（6種のみ許可）
+- 詳細行は省略不可。実装内容のサマリを記載する
+
+除外事項：
+- bin / obj / node_modules / .vs など不要ファイルはコミットしない
+- 上記6種以外のType（style, perf, build, ci, revert 等）は使用禁止","2026-02-19T07:40:39.228549Z","hirayama-tomohiro@mki.co.jp","email|69439d801542d8bc99565a7c","","folder-edf35338da7745acaa175497b05aa70c",""
+"note-97fc4db925294bacbb509b16c4714ee8","GitHub運用について","Devin を活用して GitHub と Azure の CI/CD を安定稼働させるため、PoC に必要最小限の運用ルールを定める。
+
+■ 1. ブランチ運用ルール
+【基本ルール】
+develop / main への直接 push は禁止（develop ブランチをベースに、feature/ などの新しいブランチを作成すること）
+全ての変更は PR を通す
+マージ方式
+・feature / fix / docs / refactor / test / chore → develop：Squash and merge
+・develop → main：Create a merge commit
+
+【ブランチ構成】
+main：安定版
+develop：統合
+feature/<領域>-<機能名>：機能追加
+fix/<領域>-<内容>：不具合修正
+docs/<内容>：ドキュメント更新
+refactor/<内容>：機能変更を伴わないコード構造の改善
+test/<内容>：テストの追加・修正（プロダクションコード変更なし）
+chore/<内容>：ビルド設定・CI/CD・依存関係等の保守作業
+
+【ブランチ命名ルール】
+feature：feature/<領域>-<機能名>
+fix：fix/<領域>-<内容>
+docs：docs/<内容>
+refactor：refactor/<内容>
+test：test/<内容>
+chore：chore/<内容>
+用途例：
+feature＝機能追加
+fix＝不具合修正
+docs＝ドキュメント更新
+refactor＝機能変更を伴わないコード構造の改善
+test＝テストの追加・修正（プロダクションコード変更なし）
+chore＝ビルド設定・CI/CD・依存関係等の保守作業
+
+【Devin向け注意事項】
+Devinのデフォルトのブランチ命名（devin/<timestamp>-<name>）は使用禁止。
+必ず上記のブランチ命名ルール（feature/ / fix/ / docs/ / refactor/ / test/ / chore/）に従うこと。
+例:
+- 機能追加 → feature/futures-open-position-details
+- テスト追加 → test/fv5050-open-position-details-unittest
+- 不具合修正 → fix/futures-download-filename
+- ドキュメント更新 → docs/playbook-coverage-rule
+
+■ 2. PR・マージ運用
+【Devin が実施】
+develop 配下に作業ブランチを作成
+コミット・プッシュ
+PR 作成（テンプレート記入）
+PR 内容に変更概要を記載
+
+【人が実施】
+PR の目的・差分・影響範囲のチェック
+レビュー承認
+develop / main へのマージ
+デプロイ結果の確認
+
+【PR 運用のポイント】
+1 PR = 1 目的（API + UI の同時変更は禁止）
+差分が大きくなる場合は論理的区切りで分割
+不要ファイル（bin / obj / node_modules / .vs など）は含めない
+
+■ 3. コミットルール
+【形式】
+Type : 要約
+詳細：詳細内容
+※日本語で記載すること
+※詳細行は省略不可。実装内容のサマリを記載すること
+【Type】
+feat：機能追加
+fix：不具合修正
+docs：ドキュメント更新
+refactor：機能変更を伴わないコード構造の改善
+test：テストの追加・修正（プロダクションコード変更なし）
+chore：ビルド設定・CI/CD・依存関係等の保守作業
+
+※上記6つ以外のType（style, perf, build, ci, revert 等）は使用禁止。
+※外部ツール（Azure等）が自動生成するコミットはこの規約の対象外とする。
+
+■ 4. PR テンプレート
+【目的】
+何を実現する PR か
+【変更概要】
+種別（API / UI / 設定変更 etc）
+主な変更ファイル・ディレクトリ
+【デプロイ影響】
+影響する Azure リソース
+【実行・確認】
+ローカルビルド / 実行方法（簡潔に）
+確認 URL・エンドポイント（わかれば）
+【セキュリティ】
+必要な GitHub Secrets（あれば）
+【UI Before / After】
+（UI 変更がある場合のみ）
+【補足】
+（任意）
+
+■ 5. CI/CD ルール
+【基本】
+CI/CD が失敗した PR は develop / main へマージ不可
+修正が必要な場合は新しいブランチを切って再度 PR を作成する","when working in any repository","2026-02-17T08:19:35.318431Z","hirayama-tomohiro@mki.co.jp","email|69439d801542d8bc99565a7c","","",""
+"note-f6895d8ad9e84702904af92ee7d5bbf6","GitHub運用総則","本リポジトリでは以下の原則で作業を行う。
+
+- develop / main への直接 push は禁止
+- すべての変更は PR 経由で実施
+- ブランチ命名は feature / fix / docs / refactor / test / chore に従う（Devinのデフォルトの devin/ プレフィックスは使用禁止）
+- PR は 1 PR = 1 目的とする
+- マージは以下を使用する
+  ・feature/fix/docs/refactor/test/chore → develop：Squash and merge
+  ・develop → main：Create a merge commit
+- CI/CD が失敗した PR は develop / main へマージ不可
+
+この原則に基づき、個別ルール（ブランチ運用 / コミット / PR / CI/CD）を適用する。","when working in repo BSE2-E2-Devin/BSE1-E2-Devin-PoC
+
+Devin がこの総則を使用するタイミング：
+- GitHub 上で作業方針を判断するとき
+- ブランチ作成、コミット、PR 作成、マージなど、個別ルールの適用前に全体方針を確認するとき
+- 複数の作業ルールのどれを参照すべきか判断する必要があるとき
+
+Devin は、この総則に基づき、ブランチ運用・コミット・PR・マージ・CI/CD の個別ルールを選択して適用する。","2026-02-19T07:12:06.563107Z","hirayama-tomohiro@mki.co.jp","email|69439d801542d8bc99565a7c","","",""
+"note-616f3759b46546699011573441e86edb","GitHubブランチ運用ルール","【基本ルール】
+develop / main への直接 push は禁止（develop ブランチをベースに、feature/ などの新しいブランチを作成すること）
+全ての変更は PR を通す
+マージ方式
+・feature / fix / docs / refactor / test / chore → develop：Squash and merge
+・develop → main：Create a merge commit
+
+【ブランチ構成】
+main：安定版
+develop：統合
+feature/<領域>-<機能名>：機能追加
+fix/<領域>-<内容>：不具合修正
+docs/<内容>：ドキュメント更新
+refactor/<内容>：機能変更を伴わないコード構造の改善
+test/<内容>：テストの追加・修正（プロダクションコード変更なし）
+chore/<内容>：ビルド設定・CI/CD・依存関係等の保守作業
+
+【ブランチ命名ルール】
+feature：feature/<領域>-<機能名>
+fix：fix/<領域>-<内容>
+docs：docs/<内容>
+refactor：refactor/<内容>
+test：test/<内容>
+chore：chore/<内容>
+
+用途例：
+feature＝機能追加
+fix＝不具合修正
+docs＝ドキュメント更新
+refactor＝機能変更を伴わないコード構造の改善
+test＝テストの追加・修正（プロダクションコード変更なし）
+chore＝ビルド設定・CI/CD・依存関係等の保守作業
+
+【Devin向け注意事項】
+Devinのデフォルトのブランチ命名（devin/<timestamp>-<name>）は使用禁止。
+必ず上記のブランチ命名ルール（feature/ / fix/ / docs/ / refactor/ / test/ / chore/）に従うこと。
+例:
+- 機能追加 → feature/futures-open-position-details
+- テスト追加 → test/fv5050-open-position-details-unittest
+- 不具合修正 → fix/futures-download-filename
+- ドキュメント更新 → docs/playbook-coverage-rule","when working in repo BSE2-E2-Devin/BSE1-E2-Devin-PoC
+
+Devin がこのルールを使用するタイミング：
+- 新しい作業ブランチを作成するとき
+
+前提条件：
+- develop / main への直接 push は禁止
+- すべての変更は PR を通す
+
+主な内容：
+- develop から作業ブランチを作成する
+- ブランチ命名は feature / fix / docs / refactor / test / chore に従う
+- マージ方式は規定の通り適用する
+
+除外事項：
+- main から直接ブランチを切らない","2026-02-19T07:18:36.446843Z","hirayama-tomohiro@mki.co.jp","email|69439d801542d8bc99565a7c","","",""

@@ -1,0 +1,90 @@
+// Devin環境間データ移行ツール - Prismaスキーマ
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// エクスポートジョブの記録
+model Export {
+  id          String   @id @default(uuid())
+  createdAt   DateTime @default(now())
+  sourceEnv   String   @default("source")
+  exportTypes String   // JSON配列 例: '["sessions","knowledge"]'
+  status      String   @default("completed") // pending|processing|completed|failed
+  totalItems  Int      @default(0)
+
+  sessions   Session[]
+  knowledges Knowledge[]
+  playbooks  Playbook[]
+  skills     Skill[]
+
+  @@map("exports")
+}
+
+// セッション履歴
+model Session {
+  id        String   @id @default(uuid())
+  exportId  String
+  devinId   String   // Devin上のオリジナルID
+  prompt    String
+  status    String   @default("unknown")
+  createdAt DateTime @default(now())
+  metadata  String   @default("{}") // JSON
+
+  export Export @relation(fields: [exportId], references: [id], onDelete: Cascade)
+
+  @@map("sessions")
+}
+
+// Knowledgeノート
+model Knowledge {
+  id        String   @id @default(uuid())
+  exportId  String
+  devinId   String
+  title     String
+  content   String
+  folder    String?
+  createdAt DateTime @default(now())
+  metadata  String   @default("{}") // JSON
+
+  export Export @relation(fields: [exportId], references: [id], onDelete: Cascade)
+
+  @@map("knowledges")
+}
+
+// プレイブック
+model Playbook {
+  id          String   @id @default(uuid())
+  exportId    String
+  devinId     String
+  name        String
+  description String?
+  content     String   @default("")
+  createdAt   DateTime @default(now())
+  metadata    String   @default("{}") // JSON
+
+  export Export @relation(fields: [exportId], references: [id], onDelete: Cascade)
+
+  @@map("playbooks")
+}
+
+// スキル
+model Skill {
+  id          String   @id @default(uuid())
+  exportId    String
+  devinId     String
+  name        String
+  description String?
+  content     String   @default("")
+  createdAt   DateTime @default(now())
+  metadata    String   @default("{}") // JSON
+
+  export Export @relation(fields: [exportId], references: [id], onDelete: Cascade)
+
+  @@map("skills")
+}
