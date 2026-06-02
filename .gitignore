@@ -68,3 +68,4 @@ logs/
 
 # ---- その他 ----
 issues/
+resource/export/*.csv
